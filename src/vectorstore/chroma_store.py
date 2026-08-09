@@ -1,0 +1,91 @@
+from dataclasses import dataclass
+
+try:
+    import chromadb
+except ImportError:  # pragma: no cover - depends on optional runtime dependency
+    chromadb = None
+
+from src.embeddings.embedder import Embedder
+from src.ingest.chunker import Chunk
+
+COLLECTION_NAME = "leia_papers"
+
+
+@dataclass
+class RetrievedChunk:
+    text: str
+    paper_id: str
+    page: int
+    score: float  # distancia: más bajo = más parecido
+
+
+class ChromaStore:
+    def __init__(self, embedder: Embedder, persist_directory: str | None = None, in_memory: bool = False):
+        if chromadb is None:
+            raise ImportError("chromadb debe estar instalado para usar ChromaStore")
+
+        self.embedder = embedder
+        if in_memory:
+            self.client = chromadb.EphemeralClient()
+        else:
+            self.client = chromadb.PersistentClient(path=persist_directory or ".")
+
+        self.collection = self.client.get_or_create_collection(
+            name=COLLECTION_NAME,
+            metadata={"hnsw:space": "cosine"},
+        )
+
+    def add_chunks(self, chunks: list[Chunk]) -> int:
+        """Calcula embeddings de `chunks` y los guarda. Devuelve cuántos añadió."""
+        if not chunks:
+            return 0
+
+        texts = [chunk.text for chunk in chunks]
+        embeddings = self.embedder.embed(texts)
+
+        self.collection.upsert(
+            ids=[chunk.id for chunk in chunks],
+            embeddings=embeddings,
+            documents=texts,
+            metadatas=[
+                {
+                    "paper_id": chunk.paper_id,
+                    "page": chunk.page,
+                    "chunk_index": chunk.chunk_index,
+                    "section": chunk.section,
+                }
+                for chunk in chunks
+            ],
+        )
+        return len(chunks)
+
+    def query(self, question: str, top_k: int = 5, paper_id: str | None = None) -> list[RetrievedChunk]:
+        """Devuelve los `top_k` chunks más relevantes para `question`."""
+        query_embedding = self.embedder.embed([question])[0]
+        query_kwargs: dict[str, object] = {
+            "query_embeddings": [query_embedding],
+            "n_results": top_k,
+        }
+        if paper_id is not None:
+            query_kwargs["where"] = {"paper_id": paper_id}
+
+        results = self.collection.query(**query_kwargs)
+
+        documents = results["documents"][0]
+        metadatas = results["metadatas"][0]
+        distances = results["distances"][0]
+
+        retrieved_chunks: list[RetrievedChunk] = []
+        for index, document in enumerate(documents):
+            metadata = metadatas[index] if index < len(metadatas) else {}
+            distance = distances[index] if index < len(distances) else 0.0
+            retrieved_chunks.append(
+                RetrievedChunk(
+                    text=document,
+                    paper_id=str(metadata.get("paper_id", "")),
+                    page=int(metadata.get("page", 0)),
+                    score=float(distance),
+                )
+            )
+
+        return retrieved_chunks

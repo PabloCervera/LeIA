@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
+from pypdf import PdfReader
 
 @dataclass
 class Page:
@@ -62,5 +63,44 @@ class Parser(Protocol):
         """
         ...
 
+class SimplePDFParser:
+    """Implementación del contrato `Parser` basada en pypdf.
 
+    No detecta estructura (secciones, referencias) -> eso lo dará GrobidParser
+    más adelante. Aquí cada página del PDF se convierte en un `Page` con su
+    texto plano, lo suficiente para tener un RAG con citas a nivel de página.
+    """
 
+    MIN_TITLE_LENGTH = 5 
+
+    def parse(self, pdf_path: Path, paper_id: str, title: str | None = None) -> Paper:
+        if not pdf_path.exists():
+            raise FileNotFoundError(f"El fichero {pdf_path} no existe.")
+            
+        try:
+            reader = PdfReader(pdf_path)
+        except Exception as e:
+            raise ParserError(f"Error al leer el PDF {pdf_path}: {e}") from e
+
+        page_list: list[Page] = []
+        for i, page in enumerate(reader.pages, start=1):
+            text = page.extract_text() or ""
+            if text:
+                page_list.append(Page(page_number=i, text=text))
+
+        if not page_list:
+            raise NoExtractableTextError(f"El PDF {pdf_path} no tiene texto extraible.")
+
+        if title is None:
+            title = self._guess_title(page_list[0].text)
+
+        return Paper(paper_id=paper_id, title=title, page_list=page_list)
+
+    def _guess_title(self, first_page_text: str) -> str:
+        """Primera línea 'razonable' de la primera página con texto.
+        """
+        for line in first_page_text.splitlines():
+            line = line.strip()
+            if line and len(line) >= self.MIN_TITLE_LENGTH:
+                return line[:100]
+        return "Untitled"
