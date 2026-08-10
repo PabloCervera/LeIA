@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from uuid import uuid4
 
 try:
     import chromadb
@@ -25,13 +26,15 @@ class ChromaStore:
             raise ImportError("chromadb debe estar instalado para usar ChromaStore")
 
         self.embedder = embedder
+        self.collection_name = COLLECTION_NAME
         if in_memory:
+            self.collection_name = f"{COLLECTION_NAME}__{uuid4().hex}"
             self.client = chromadb.EphemeralClient()
         else:
             self.client = chromadb.PersistentClient(path=persist_directory or ".")
 
         self.collection = self.client.get_or_create_collection(
-            name=COLLECTION_NAME,
+            name=self.collection_name,
             metadata={"hnsw:space": "cosine"},
         )
 
@@ -58,6 +61,12 @@ class ChromaStore:
             ],
         )
         return len(chunks)
+
+    def count(self, paper_id: str | None = None) -> int:
+        if paper_id is None:
+            return self.collection.count()
+
+        return len(self.collection.get(where={"paper_id": paper_id})["ids"])
 
     def query(self, question: str, top_k: int = 5, paper_id: str | None = None) -> list[RetrievedChunk]:
         """Devuelve los `top_k` chunks más relevantes para `question`."""
