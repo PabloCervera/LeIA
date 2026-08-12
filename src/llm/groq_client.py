@@ -18,13 +18,16 @@ class GroqClient:
         self.model = resolved_model
         self._client = Groq(api_key=resolved_api_key)
 
-    def chat(self, messages: list[dict], temperature: float = 0.0, reasoning_effort: str = "none") -> str:
-        response = self._client.chat.completions.create(
-            model=self.model,
-            messages=messages,
-            temperature=temperature,
-            reasoning_effort=reasoning_effort,
-        )
+    def chat(self, messages: list[dict], temperature: float = 0.0, reasoning_effort: str | None = None) -> str:
+        kwargs = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": temperature,
+        }
+        if reasoning_effort is not None:
+            kwargs["reasoning_effort"] = reasoning_effort
+
+        response = self._client.chat.completions.create(**kwargs)
 
         content = response.choices[0].message.content
         if content is None:

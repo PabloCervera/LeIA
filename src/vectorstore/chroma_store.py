@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from pathlib import Path
 from uuid import uuid4
 
 try:
@@ -6,6 +7,7 @@ try:
 except ImportError:  # pragma: no cover - depends on optional runtime dependency
     chromadb = None
 
+from src.config import CHROMA_DIR
 from src.embeddings.embedder import Embedder
 from src.ingest.chunker import Chunk
 
@@ -21,7 +23,7 @@ class RetrievedChunk:
 
 
 class ChromaStore:
-    def __init__(self, embedder: Embedder, persist_directory: str | None = None, in_memory: bool = False):
+    def __init__(self, embedder: Embedder, persist_directory: str | Path | None = None, in_memory: bool = False):
         if chromadb is None:
             raise ImportError("chromadb debe estar instalado para usar ChromaStore")
 
@@ -31,7 +33,9 @@ class ChromaStore:
             self.collection_name = f"{COLLECTION_NAME}__{uuid4().hex}"
             self.client = chromadb.EphemeralClient()
         else:
-            self.client = chromadb.PersistentClient(path=persist_directory or ".")
+            path = Path(persist_directory) if persist_directory is not None else CHROMA_DIR
+            path.mkdir(parents=True, exist_ok=True)
+            self.client = chromadb.PersistentClient(path=str(path))
 
         self.collection = self.client.get_or_create_collection(
             name=self.collection_name,

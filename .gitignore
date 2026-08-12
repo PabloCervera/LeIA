@@ -216,3 +216,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# LeIA: datos generados en tiempo de ejecución (base vectorial de Chroma)
+data/

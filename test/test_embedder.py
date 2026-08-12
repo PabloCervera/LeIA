@@ -1,7 +1,7 @@
 import sys
 import types
 
-from embeddings.embedder import FakeEmbedder, SentenceTransformerEmbedder
+from src.embeddings.embedder import FakeEmbedder, SentenceTransformerEmbedder
 
 
 class _DummyArray:
