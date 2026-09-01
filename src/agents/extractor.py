@@ -48,14 +48,54 @@ _QUESTIONS = {
     "compute_infrastructure": "¿Qué infraestructura de cómputo (GPU, CPU, cluster) se usó para los experimentos, si se menciona?",
 }
 
+# Marcadores de "esto el paper no lo dice". El SYSTEM_PROMPT de qa.py obliga
+# al modelo a declararlo cuando el contexto no basta, pero lo hace en prosa
+# libre: no hay todavía ninguna señal estructurada que distinguir.
+# TODO: la solución de verdad es salida estructurada validada (Sprint 5);
+# esto es un parche honesto mientras tanto.
+_NO_INFO_MARKERS = (
+    "no tengo suficiente informacion",
+    "no hay suficiente informacion",
+    "no dispongo de suficiente informacion",
+    "no se especifica",
+    "no se menciona",
+    "el contexto no",
+)
+
+# Solo se mira el arranque de la respuesta: una respuesta buena puede
+# mencionar de pasada que algo "no se menciona" ("usa C3VD, pero no se
+# menciona su tamaño") y esa sí es información que hay que conservar.
+_NO_INFO_PREFIX_LENGTH = 120
+
+_ACCENTS = str.maketrans("áéíóúü", "aeiouu")
+
+
+def _is_refusal(text: str) -> bool:
+    """True si la respuesta es, en el fondo, "el paper no lo dice".
+
+    Sin esto, una negativa larga cuenta como dato extraído: el Agente Rigor
+    solo mira la longitud del valor, así que un "no tengo suficiente
+    información en el contexto proporcionado para determinar..." (>40
+    caracteres) se marcaba CUMPLE. Encontrado verificando --analyze contra
+    un paper real: el informe daba como fortalezas justo los campos en los
+    que la extracción había fallado.
+    """
+    normalized = text.strip().lower().translate(_ACCENTS).lstrip("*# ")
+    prefix = normalized[:_NO_INFO_PREFIX_LENGTH]
+    return any(marker in prefix for marker in _NO_INFO_MARKERS)
+
+
 def _first_source(answer: Answer) -> SourcedItem | None:
     """Convierte una Answer de qa.py en un SourcedItem.
 
     Usa la primera fuente (la más relevante, porque store.query() devuelve
     ordenado por score) como página de origen. Si no hay fuentes -- caso
     NO_CONTEXT_MESSAGE, ver qa.py -- no hay nada que extraer: None.
+    Una negativa explícita del modelo se trata igual: None, no un dato.
     """
     if not answer.sources:
+        return None
+    if _is_refusal(answer.answer):
         return None
     return SourcedItem(value=answer.answer, page=answer.sources[0].page)
 

@@ -1,6 +1,8 @@
 # LeIA — Estado del proyecto
 
-> Documento de valoración: qué está construido y probado (Sprint 1, cerrado), qué está en curso (Sprint 2), y qué queda por delante (Sprints 3-6). Pensado para retomar el trabajo sin tener que releer todo el historial de la sesión.
+> Documento de valoración: qué está construido y probado (Sprints 1 y 2, cerrados) y qué queda por delante (Sprints 3-6). Pensado para retomar el trabajo sin tener que releer todo el historial de la sesión.
+>
+> Es también el único sitio donde vive la memoria del proyecto: decisiones de diseño, bugs reales con su causa raíz (secciones 2.4, 3.5 y 5) y roadmap (sección 4).
 
 ---
 
@@ -10,7 +12,9 @@
 
 Pipeline de RAG académico funcionando de extremo a extremo: PDF → parsing → chunking → embeddings → vector DB → pregunta en lenguaje natural → respuesta citada a nivel de página. Todo con tests offline (sin red, sin API key real) salvo la validación manual final, que sí se hizo contra la API real de Groq y con descarga real del modelo de embeddings.
 
-**Sprint 2 — en curso, código de los 3 agentes + orquestador + CLI escrito, sin tests todavía.** `ExtractionResult`, `EvaluationResult` y `SummaryResult` diseñados y cerrados. Agente Extractor, Agente Rigor y Agente Resumen escritos. Orquestador de LangGraph conectando los tres en secuencia, escrito. `GraphState` actualizado a los tipos reales (ya no `dict`). CLI ampliado con `--analyze`. Pendiente: verificar `--analyze` contra un paper real ingestado (ver sección 3.3), y tests de todo lo anterior.
+**Sprint 2 — completo, con tests en verde y verificado contra un paper real.** `ExtractionResult`, `EvaluationResult` y `SummaryResult` diseñados y cerrados. Agente Extractor, Agente Rigor y Agente Resumen escritos. Orquestador de LangGraph conectando los tres en secuencia, escrito. `GraphState` actualizado a los tipos reales (ya no `dict`). CLI ampliado con `--analyze`.
+
+Cerrado en la última sesión: los dos supuestos sobre LangGraph confirmados contra la librería real (v1.2.11), `--analyze` verificado de extremo a extremo contra un paper real con la API de Groq de verdad, y **61 tests nuevos** (97 en total, todos offline y en verde). La verificación real destapó **7 bugs nuevos** — entre ellos uno que invertía la conclusión del informe — todos corregidos y documentados en la sección 3.5.
 
 **Sprints 3 a 6 — no iniciados**, solo diseñados a nivel de alcance en el roadmap original.
 
@@ -36,18 +40,15 @@ leia/
 │   │   └── qa.py              # Source, Answer, answer_question(), _snippet()
 │   ├── config.py               # GROQ_API_KEY, GROQ_MODEL, CHROMA_DIR
 │   └── ingest_cli.py            # CLI: modo --pdf (ingesta) y --ask (consulta)
-├── tests/
+├── test/                        # ojo: `test/` en singular, no `tests/`
 │   ├── test_parser.py
 │   ├── test_chunker.py
 │   ├── test_embedder.py
 │   ├── test_vectorstore.py
 │   ├── test_groq_client.py
 │   └── test_qa.py
-├── docs/
-│   └── ROADMAP.md
 ├── requirements.txt
 ├── pytest.ini
-├── .env.example
 ├── .gitignore
 └── README.md
 ```
@@ -121,6 +122,9 @@ Todos offline — ninguno depende de red, API key real, ni modelo de embeddings 
 
 ### 2.4 Bugs reales encontrados durante el desarrollo (con valor para entrevista)
 
+> Los 7 del Sprint 2 están en la sección 3.5. El análisis de los patrones que
+> se repiten entre las dos tandas está en la sección 5.
+
 1. `page.extract_text()` puede devolver `None`, no solo `""` — `.strip()` sobre `None` revienta antes de que la comprobación de "página vacía" llegue a evaluarse. Fix: `page.extract_text() or ""`.
 2. `PdfReader(...)` sin envolver dejaba escapar excepciones nativas de `pypdf`, rompiendo la promesa del contrato `Parser` de que solo hace falta capturar `ParserError`. Fix: `try/except` con `raise ... from e`.
 3. `FakeEmbedder` generaba vectores con un patrón repetido cada 8 posiciones (`start = index * 4 % len(digest)`, con digest fijo de 32 bytes → solo 8 posiciones de arranque distintas). Fix: paso de 1 en 1 byte + `ljust` para el resto final.
@@ -139,7 +143,7 @@ Todos offline — ninguno depende de red, API key real, ni modelo de embeddings 
 
 ---
 
-## 3. Sprint 2 — estado actual (en curso)
+## 3. Sprint 2 — completo
 
 ### 3.1 Estructura de ficheros (agentes)
 
@@ -210,19 +214,60 @@ class GraphState(TypedDict):
 #### `src/agents/orchestrator.py`
 - **`build_graph(store, llm)`**: `StateGraph(GraphState)` con 3 nodos en secuencia `extractor → rigor → summarizer → END`. Solo el nodo `extractor` se envuelve en `functools.partial(run_extractor, store=store, llm=llm)` — `rigor` y `summarizer` son funciones puras, se registran tal cual.
 - **`run(paper_id, store, llm) -> GraphState`**: construye el estado inicial (`extraction`/`evaluation`/`summary` en `None`) e invoca el grafo compilado.
-- **Dos supuestos sin verificar, pendientes de comprobar contra el proyecto real**:
-  1. Que la versión de LangGraph instalada invoca cada nodo solo con `state` como argumento posicional (asunción detrás del uso de `functools.partial`).
-  2. Que `store`/`llm` se construyen igual que en el resto del CLI (`ChromaStore(embedder=SentenceTransformerEmbedder())` + `GroqClient()`) — confirmado al escribir `--analyze` en el CLI, ver más abajo.
+- **Los dos supuestos, ya verificados** (quedaban pendientes; `langgraph` ni siquiera estaba instalado en el entorno):
+  1. Que la versión de LangGraph invoca cada nodo solo con `state` como argumento posicional — **confirmado** con `langgraph==1.2.11`: `functools.partial` funciona tal cual y el Extractor recibe `store`/`llm`. Fijado por escrito en `test/test_orchestrator.py`, para que una futura versión que rompa el supuesto falle en la suite y no en producción.
+  2. Que `store`/`llm` se construyen igual que en el resto del CLI — confirmado.
+  3. Extra confirmado: `invoke(...)` devuelve el `State` final completo, y el grafo compilado se puede reutilizar para varios papers.
 
 #### `src/ingest_cli.py` (actualizado)
 - Nuevo flag `--analyze` (reutiliza `--paper-id`, mismo criterio que `--ask`): ejecuta `orchestrator.run(...)` y vuelca `summary.overview`, `summary.strengths`, `summary.limitations` y `summary.citations` por terminal.
 - Nota de diseño pendiente para más adelante (no bloqueante ahora): cada rama del CLI (`--pdf`/`--ask`/`--analyze`) crea su propio `ChromaStore` — funciona porque el proceso hace una sola cosa y termina, pero si en el Sprint 5 se monta la API con FastAPI (proceso de vida larga, varias requests), ese patrón probablemente cambie a un store compartido a nivel de aplicación.
 
-### 3.4 Lo pendiente, en orden
+### 3.4 Lo pendiente, en orden — hecho
 
-1. **Verificar `--analyze` contra un paper real ingestado** — comprobar que `overview` coincide con el contenido real del paper, que ningún ítem `NO_APLICA` aparece en `strengths`/`limitations`, y que las páginas citadas en `citations` son correctas al abrir el PDF. Incluye probar el caso límite de `--analyze` con un `paper_id` no ingestado (comportamiento no verificado todavía: ¿falla con excepción sin capturar, o degrada a todo `NO_APLICA`?).
-2. Confirmar los dos supuestos sin verificar del orquestador (versión de LangGraph, ver sección 3.3).
-3. **Tests** de los tres agentes (con `FakeStore`/`FakeLLM`, mismo patrón que `test_qa.py`) y del grafo completo — decisión tomada de dejarlos para el final del sprint completo, no fichero a fichero como en el Sprint 1.
+1. ~~Verificar `--analyze` contra un paper real ingestado.~~ **Hecho**, ver 3.5.
+2. ~~Confirmar los dos supuestos del orquestador.~~ **Hecho**, ver 3.3.
+3. ~~Tests de los tres agentes y del grafo completo.~~ **Hecho**, ver 3.6.
+
+### 3.5 Verificación real de `--analyze` (lo que salió)
+
+Paper usado: `prueba.pdf` — *LightDepth: Single-View Depth Self-Supervision from Illumination Decline*, 11 páginas, 75 chunks. API de Groq real, modelo real, embeddings reales.
+
+**Las comprobaciones que pedía el punto 1:**
+
+| Comprobación | Resultado |
+|---|---|
+| Páginas de `citations` correctas al abrir el PDF | OK — verificado campo a campo: la RTX 3090 está en la pág. 6, C3VD/EndoMapper en la 7, `learning rate`/Adam en la 5 |
+| Ningún `NO_APLICA` en `strengths`/`limitations` | OK, y fijado además con un test |
+| `overview` coincide con el paper | Solo tras corregir dos bugs — ver abajo |
+| `--analyze` con `paper_id` no ingestado | No fallaba: producía un informe completo y falso. Corregido |
+
+**Los 7 bugs que destapó:**
+
+1. **`--analyze` con un `paper_id` inexistente no daba error** — devolvía un informe entero en `NO_CUMPLE`/`NO_APLICA`, indistinguible del de un paper malo de verdad. Fix: guarda `require_ingested()` en el CLI (`store.count(paper_id) == 0` → `sys.exit`), aplicada también a `--ask`.
+2. **Los errores de la API de Groq escapaban como traceback** — el bug 2 de la sección 2.4 otra vez, en otra capa. Fix: jerarquía `GroqError` / `GroqNotConfiguredError` / `GroqAPIError` en `groq_client.py`, con `chat()` envolviendo `APIError`. El CLI ya no importa nada de la librería `groq`.
+3. **El modelo del `.env` estaba retirado por Groq** (`llama-3.1-8b-instant` devolvía `404`). La configuración caduca sola, sin que nadie la toque.
+4. **La cadena de pensamiento del modelo se guardaba como dato del paper** — con un modelo Qwen, los bloques `<think>...</think>` acababan dentro de `SourcedItem.value` y citados con número de página. Una respuesta útil de 172 caracteres venía envuelta en 1699. Fix: `GROQ_REASONING_EFFORT` en `config.py`, emparejado con `GROQ_MODEL`. Es el mismo eje que el bug 6 de la sección 2.4, con el extremo contrario roto: allí se mandaba el parámetro a un modelo que no lo soporta, aquí no se mandaba a uno que lo necesita.
+5. **El más importante: el checklist premiaba justo los campos donde la extracción fallaba.** El informe daba 7 `CUMPLE` y 1 `PARCIAL` — un paper casi perfecto — pero tres de esas "fortalezas" eran el modelo diciendo *"No tengo suficiente información..."*. La heurística `len(value) < 40` de `rigor.py` mide longitud, no contenido: una negativa larga puntúa igual que una respuesta buena. Fix: `_is_refusal()` en `extractor.py`, en la frontera `Answer` → `SourcedItem`. Con el fix, el mismo paper pasa a **4 `CUMPLE` reales y 4 `NO_CUMPLE` honestos**.
+6. **La suite solo funcionaba con `python -m pytest`** — `pytest` a secas fallaba con `ModuleNotFoundError: No module named 'src'` en los 6 ficheros. No existía `pytest.ini`. Fix: `pytest.ini` con `pythonpath = .`.
+7. **El `.env` real se colaba en los tests** de `groq_client` al añadir la variable nueva. Fix: el fixture `configured_env` la fija también.
+
+**Lo que sigue siendo débil y no es un bug** (material para el Sprint 3): con `top_k=5` sobre 75 chunks, el RAG no recupera la sección de método de este paper, así que `methodology` sale `NO_CUMPLE` en un paper que obviamente tiene metodología. No es un fallo del código del Sprint 2, es calidad de recuperación — exactamente lo que deben medir las evals del Sprint 3.
+
+### 3.6 Tests del Sprint 2
+
+61 tests nuevos, **97 en total**, todos offline (sin red, sin API key, sin modelo de embeddings descargado):
+
+| Fichero | Qué cubre |
+|---|---|
+| `test_extractor.py` (17) | `_first_source` (la página es la del chunk, no la que diga el LLM), una pregunta por campo sin repetir ninguna, propagación del `paper_id`, sin contexto → todo `None` y cero llamadas al LLM, y la detección de negativas con cadenas literales de la ejecución real |
+| `test_rigor.py` (15) | `_has_experiments`, los 8 ítems y su orden, `CUMPLE`/`PARCIAL`/`NO_CUMPLE` alrededor del umbral, la heurística `NO_APLICA`, y la asimetría documentada de los campos lista |
+| `test_summarizer.py` (11) | Plantilla del `overview` y su texto neutro cuando falta un campo, `strengths` solo `CUMPLE`, `limitations` `PARCIAL`+`NO_CUMPLE`, `NO_APLICA` fuera de las dos listas, `citations` aplanadas y sin deduplicar (comportamiento conocido) |
+| `test_orchestrator.py` (7) | El grafo entero con fakes: los dos supuestos de LangGraph, propagación del `paper_id` por las tres etapas, que Rigor no vuelve a consultar el store, y la degradación con store vacío |
+| `test_ingest_cli.py` (4) | La guarda `require_ingested`: corta con mensaje accionable y comprueba el paper concreto, no la colección entera |
+| `test_groq_client.py` (+4) | Envoltura de `APIError` en `GroqAPIError` conservando la causa, y `reasoning_effort` resolviéndose desde config / constructor / llamada |
+
+Decisión mantenida del Sprint 2: los tests se escribieron al final del sprint completo, no fichero a fichero. **Valoración al cerrarlo**: escribirlos antes de la verificación real no habría encontrado los bugs 8-14 — ninguno es un fallo de lógica pura, todos salieron de ejecutar el sistema de verdad. Lo que sí habría ayudado es el orden inverso al seguido: verificar contra el paper real **antes** de escribir los tests, porque tres de los tests más valiosos (los de negativas del extractor) están escritos con cadenas literales sacadas de esa ejecución.
 
 ---
 
@@ -253,9 +298,18 @@ class GraphState(TypedDict):
 
 ---
 
-## 5. `POSTMORTEM.md` — pendiente de crear
+## 5. Patrones que se repiten en los 14 bugs
 
-Mencionado desde el diseño inicial del proyecto como diferenciador de portfolio, pero **todavía no existe como fichero**. Todo el contenido de la sección 2.4 de este documento (los 7 bugs reales) es exactamente el material de partida para ese fichero — vale la pena formalizarlo en algún punto antes de dar el proyecto por terminado, con el formato: qué pasó, cómo se detectó, causa raíz, fix.
+Los 14 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprint 1) y **3.5** (los 7 del Sprint 2). Lo que sigue es la lectura de conjunto, que solo aparece al tener las dos tandas juntas — es la parte con más valor de todo el historial de bugs:
+
+1. **Una abstracción con una fuga es peor que ninguna.** Excepciones de `pypdf` escapando del contrato `Parser` (2.4 #2), errores de la API de Groq escapando del CLI (3.5 #2), y el fixture `configured_env` que aislaba solo parte de la configuración (3.5 #7). El mismo fallo tres veces, en tres capas distintas: la abstracción existía y cubría el caso fácil, dejando escapar el difícil. Quien la usa confía en una promesa que no se cumple.
+2. **El fallo silencioso con salida verosímil es el peor modo de fallo.** El `paper_id` inexistente (3.5 #1), la cadena de pensamiento guardada como dato del paper (3.5 #4) y el checklist invertido (3.5 #5): ninguno lanzó una excepción y los tres produjeron informes completos, bien formateados y equivocados. El crash lo ves; el informe falso te lo crees.
+3. **Las heurísticas hay que validarlas contra datos reales, no razonarlas.** El umbral de 40 caracteres de `rigor.py` estaba marcado en el propio código como "valor elegido a ojo, sin validar contra casos reales". Al validarlo contra el primer paper real falló — y falló en la peor dirección posible: presentando como fortalezas los campos donde el sistema no había extraído nada.
+4. **Lo externo caduca solo.** Un modelo retirado por el proveedor (3.5 #3) y un parámetro cuya corrección depende de qué modelo esté configurado (2.4 #6 y 3.5 #4). Nada de esto lo detecta un test offline; solo ejecutando de verdad. Es el argumento directo para las evals automatizadas del Sprint 3.
+
+**Lectura de conjunto**: los bugs del Sprint 1 eran de código — algo revienta y lo ves. Los del Sprint 2 son de sistema: nada revienta, y la salida está mal. Un pipeline de IA falla, sobre todo, produciendo respuestas con buena pinta.
+
+> Formalizar esto como un `POSTMORTEM.md` aparte (con el formato qué pasó / cómo se detectó / causa raíz / fix por bug) se llegó a hacer y se descartó por ahora: duplicaba lo que ya está en 2.4 y 3.5. Sigue siendo una buena pieza de portfolio para separar más adelante, cuando el proyecto esté cerrado.
 
 ---
 
@@ -263,4 +317,11 @@ Mencionado desde el diseño inicial del proyecto como diferenciador de portfolio
 
 Cada módulo se ha construido con el mismo ciclo: explicación del concepto → el usuario escribe una primera versión → revisión detallada (a veces verificando con código ejecutado, no solo a ojo) → corrección de bugs reales encontrados → tests escritos por el usuario → revisión de los tests. Esto explica por qué el Sprint 1, aunque más lento que generar el código de golpe, ha producido un repositorio con bugs reales ya depurados y entendidos, no solo "código que compila".
 
-**Variación introducida en el Sprint 2**: por el volumen de piezas nuevas a la vez (3 agentes + orquestador + CLI), el ciclo se ajustó a discutir cada decisión de diseño abierta antes de escribir el código (en vez de que el usuario escriba primero una versión propia), y los tests se pospusieron al final del sprint completo en vez de fichero a fichero. Pendiente de valorar, al cerrar el Sprint 2, si este ajuste compensa o si conviene volver al ciclo original del Sprint 1 en el Sprint 3.
+**Variación introducida en el Sprint 2**: por el volumen de piezas nuevas a la vez (3 agentes + orquestador + CLI), el ciclo se ajustó a discutir cada decisión de diseño abierta antes de escribir el código (en vez de que el usuario escriba primero una versión propia), y los tests se pospusieron al final del sprint completo en vez de fichero a fichero.
+
+**Valoración al cerrar el Sprint 2** (era el pendiente de esta sección):
+
+- *Discutir el diseño antes de escribir*: compensó. Las decisiones que aguantaron la verificación real son justo las que se discutieron a fondo — `SourcedItem` con página por dato, Rigor y Resumen como funciones puras, `store`/`llm` fuera del `GraphState`. Ninguna se tocó.
+- *Posponer los tests al final del sprint*: neutro, no perjudicial. Los 7 bugs del Sprint 2 no eran fallos de lógica pura y ningún test escrito antes los habría cazado — salieron de ejecutar el sistema de verdad.
+- *Lo que sí conviene cambiar en el Sprint 3*: **verificar contra un caso real antes de escribir los tests, no después.** Aquí se hizo al revés y hubo que reescribir expectativas; además, los tests más valiosos (los de negativas del extractor) están construidos con cadenas literales de la ejecución real, que no se podían inventar de antemano.
+- *Riesgo detectado para el Sprint 3*: la parte que más fallos ocultó fue precisamente la que no tenía forma de medirse (calidad de recuperación y de extracción). El Agente Verificador y las evals con Ragas no son un extra de portfolio: son la respuesta directa a lo que ha fallado aquí.

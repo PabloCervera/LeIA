@@ -6,7 +6,7 @@ from src.agents.orchestrator import run as run_agents
 from src.embeddings.embedder import SentenceTransformerEmbedder
 from src.ingest.chunker import Chunker
 from src.ingest.parser import ParserError, SimplePDFParser
-from src.llm.groq_client import GroqClient, GroqNotConfiguredError
+from src.llm.groq_client import GroqClient, GroqError
 from src.rag.qa import answer_question
 from src.vectorstore.chroma_store import ChromaStore
 
@@ -24,10 +24,28 @@ def ingest(pdf_path: Path, paper_id: str) -> None:
     print(f"Indexado: {indexed} chunks con paper_id={paper_id}")
 
 
+def require_ingested(store: ChromaStore, paper_id: str) -> None:
+    """Corta si `paper_id` no tiene ni un chunk en la vector DB.
+
+    Sin esta comprobación, un paper_id mal escrito no da error: el RAG no
+    recupera nada, cada campo se queda a None y el informe final sale entero
+    en NO_CUMPLE/NO_APLICA -- indistinguible del de un paper realmente malo.
+    Mismo criterio fail-fast que el constructor de GroqClient: fallar pronto
+    y con un mensaje claro, en vez de producir una salida plausible y falsa.
+    """
+    if store.count(paper_id) == 0:
+        sys.exit(
+            f"No hay ningún paper ingestado con paper-id={paper_id!r}. "
+            f"Ingéstalo primero con: --pdf <ruta> --paper-id {paper_id}"
+        )
+
+
 def analyze(paper_id: str, llm) -> None:
     """Ejecuta el grafo de agentes completo (Extractor -> Rigor -> Resumen)
     y muestra el SummaryResult final por terminal."""
     store = ChromaStore(embedder=SentenceTransformerEmbedder())
+    require_ingested(store, paper_id)
+
     final_state = run_agents(paper_id, store=store, llm=llm)
 
     summary = final_state["summary"]
@@ -64,13 +82,16 @@ def main() -> None:
         if not args.paper_id:
             sys.exit("--ask necesita también --paper-id: hay que saber en qué paper buscar.")
 
+        # GroqError cubre tanto la API key ausente (constructor) como el fallo
+        # de la API durante la llamada -- ver jerarquía en llm/groq_client.py.
         try:
             llm = GroqClient()
-        except GroqNotConfiguredError as error:
-            sys.exit(str(error))
+            store = ChromaStore(embedder=SentenceTransformerEmbedder())
+            require_ingested(store, args.paper_id)
 
-        store = ChromaStore(embedder=SentenceTransformerEmbedder())
-        result = answer_question(args.ask, paper_id=args.paper_id, store=store, llm=llm)
+            result = answer_question(args.ask, paper_id=args.paper_id, store=store, llm=llm)
+        except GroqError as error:
+            sys.exit(str(error))
 
         print(result.answer)
         if result.sources:
@@ -85,10 +106,9 @@ def main() -> None:
 
         try:
             llm = GroqClient()
-        except GroqNotConfiguredError as error:
+            analyze(args.paper_id, llm)
+        except GroqError as error:
             sys.exit(str(error))
-
-        analyze(args.paper_id, llm)
         return
 
     if args.pdf:

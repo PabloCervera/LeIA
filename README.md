@@ -1,8 +1,8 @@
 # LeIA
 
-> Un **LE**ctor con **IA**: asistente para revisión de literatura científica, con RAG citado a nivel de página. Segundo proyecto de portfolio, complementario a [VigIA](../vigia).
+> Un **LE**ctor con **IA**: asistente para revisión de literatura científica, con RAG citado a nivel de página. Segundo proyecto de portfolio, complementario a VigIA.
 
-**Estado actual: Sprint 1 completo.** Pipeline de RAG funcionando de extremo a extremo — ingesta de un PDF, chunking, embeddings, indexado en una base vectorial y preguntas en lenguaje natural con respuesta basada únicamente en el contenido del paper, citando la página de cada fuente usada. Los agentes (Extractor, Rigor, Comparador, Verificador), la evaluación contra QASPER y la observabilidad llegan en los sprints siguientes — ver [Roadmap](#roadmap).
+**Estado actual: Sprints 1 y 2 completos.** Pipeline de RAG funcionando de extremo a extremo — ingesta de un PDF, chunking, embeddings, indexado en una base vectorial y preguntas en lenguaje natural con respuesta basada únicamente en el contenido del paper, citando la página de cada fuente usada. Sobre ese pipeline, el Sprint 2 añade tres agentes orquestados con LangGraph (Extractor, Rigor y Resumen) detrás de `--analyze`: extraen los datos del paper campo a campo, los evalúan contra un subconjunto del *ML Reproducibility Checklist* y producen un informe con las páginas citadas. El Comparador, el Verificador, la evaluación contra QASPER y la observabilidad llegan en los sprints siguientes — ver [Roadmap](#roadmap).
 
 ---
 
@@ -59,14 +59,18 @@ leia/
 │   │   └── groq_client.py   # GroqClient — wrapper de la API de Groq
 │   ├── rag/
 │   │   └── qa.py             # answer_question() — retrieve + prompt + respuesta citada
+│   ├── agents/                # Sprint 2 — grafo Extractor -> Rigor -> Resumen
+│   │   ├── state.py          # GraphState (TypedDict)
+│   │   ├── extractor.py      # SourcedItem, ExtractionResult — 9 consultas al RAG
+│   │   ├── rigor.py          # Checklist de reproducibilidad (función pura)
+│   │   ├── summarizer.py     # Informe final sin LLM (cero riesgo de alucinación)
+│   │   └── orchestrator.py   # build_graph() / run() con LangGraph
 │   ├── config.py              # GROQ_API_KEY, GROQ_MODEL, etc. — única fuente de verdad
-│   └── ingest_cli.py           # CLI: ingesta end-to-end + modo pregunta
-├── tests/                       # pytest — todos offline (FakeEmbedder, FakeLLM, FakeStore)
-├── docs/
-│   └── ROADMAP.md               # Detalle de los sprints 2-6
+│   └── ingest_cli.py           # CLI: --pdf, --ask, --analyze
+├── test/                        # pytest — todos offline (FakeEmbedder, FakeLLM, FakeStore)
 ├── requirements.txt
 ├── pytest.ini
-├── .env.example
+├── ESTADO_PROYECTO_LEIA.md      # Estado por sprint, decisiones de diseño y bugs reales
 └── README.md
 ```
 
@@ -78,7 +82,15 @@ leia/
 python -m venv .venv
 source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env          # y rellena GROQ_API_KEY
+```
+
+Crea un fichero `.env` en la raíz (está en `.gitignore`) con:
+
+```bash
+GROQ_API_KEY=          # obligatorio — https://console.groq.com/keys
+GROQ_MODEL=            # opcional — por defecto, el de config.py
+GROQ_REASONING_EFFORT= # `none` si el modelo razona (Qwen); vacío si no (Llama)
+CHROMA_DIR=            # opcional — por defecto data/chroma
 ```
 
 `SentenceTransformerEmbedder` descarga el modelo de embeddings (open-source, gratuito) la primera vez que se usa — necesita conexión a internet solo en ese momento, no en llamadas posteriores.
@@ -91,6 +103,9 @@ python -m src.ingest_cli --pdf ruta/al/paper.pdf --paper-id mi-paper
 
 # Preguntar sobre un paper ya ingestado
 python -m src.ingest_cli --ask "¿Cuál es la metodología?" --paper-id mi-paper
+
+# Informe completo de reproducibilidad (Extractor -> Rigor -> Resumen)
+python -m src.ingest_cli --analyze --paper-id mi-paper
 
 # Sin argumentos, muestra la ayuda
 python -m src.ingest_cli
@@ -120,18 +135,30 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 - **Aislamiento de `ChromaStore(in_memory=True)` entre instancias**: `chromadb.EphemeralClient()` comparte estado interno dentro del mismo proceso; cada instancia en memoria usa un nombre de colección con un sufijo `uuid4` único para no contaminarse entre tests. En modo persistente (`in_memory=False`) se usa siempre el mismo nombre fijo, para que distintas ejecuciones del programa reutilicen la misma colección en disco.
 - **`config.py` como única fuente de verdad para variables de entorno**: `groq_client.py` importa `GROQ_API_KEY`/`GROQ_MODEL` de ahí en vez de leer `os.getenv(...)` directamente, para no repetir nombres de variables ni valores por defecto en varios sitios.
 - **`GroqClient` falla rápido si falta la API key**, en el constructor, no en la primera llamada real a la API — evita que el error aparezca minutos después de arrancar el programa, en mitad de un flujo más largo.
-- **`reasoning_effort="none"` por defecto** en `GroqClient.chat`: heredado de VigIA — los modelos con razonamiento gastan presupuesto de salida en bloques `<think>` que degradan una tarea de RAG que solo necesita una respuesta directa. Si el modelo configurado no tiene razonamiento, el parámetro es inocuo.
+- **`reasoning_effort` se configura junto al modelo, no se fija en el código**: los modelos con razonamiento gastan presupuesto de salida en bloques `<think>` que, en este pipeline, acaban guardados como si fueran contenido del paper; los que no razonan devuelven `400` si el parámetro les llega siquiera. No hay un valor por defecto bueno para los dos, así que vive en `GROQ_REASONING_EFFORT` (`config.py`), emparejado con `GROQ_MODEL`: vacío no manda el parámetro, `none` sí. Los dos extremos rotos aparecieron ejecutando el proyecto de verdad, uno en cada sprint; están documentados en [`ESTADO_PROYECTO_LEIA.md`](ESTADO_PROYECTO_LEIA.md) (secciones 2.4 y 3.5).
 - **El prompt de sistema de `qa.py` prohíbe explícitamente responder fuera del contexto recuperado**, y devuelve `NO_CONTEXT_MESSAGE` sin llamar al LLM cuando no hay ningún chunk relevante — evita una llamada cara que se sabe de antemano que no puede responder bien. Es la primera capa de fiabilidad del proyecto; el Agente Verificador del Sprint 3 añadirá una segunda capa (comprobación explícita de que cada frase de una respuesta está respaldada por el texto fuente).
 - **Las fuentes devueltas al usuario salen siempre de los chunks recuperados, nunca de lo que "dice" el LLM que citó** — así el usuario puede verificar independientemente de si el modelo referenció bien sus propias fuentes.
 
-## Limitaciones conocidas (Sprint 1)
+## Limitaciones conocidas (Sprints 1-2)
 
-- Sin agentes todavía: es un RAG directo, sin Extractor, Rigor, Comparador ni Verificador — llegan en los Sprints 2-4 (ver [`docs/ROADMAP.md`](docs/ROADMAP.md)).
-- Sin evaluación automatizada todavía (Sprint 3, contra un subconjunto de QASPER).
+- Sin Comparador ni Verificador todavía — llegan en los Sprints 3-4 (ver [Roadmap](#roadmap)).
+- Sin evaluación automatizada todavía (Sprint 3, contra un subconjunto de QASPER). Es la limitación que más pesa: verificando `--analyze` contra un paper real se vio que la calidad de recuperación, que nada mide todavía, es lo que más fallos oculta.
+- **La calidad del informe depende de la recuperación**: con `top_k=5`, en un paper de 11 páginas el RAG puede no traer la sección de método y el checklist lo marca como no reportado. El dato citado nunca es inventado (la página sale siempre del chunk real), pero una ausencia puede ser del recuperador y no del paper.
+- **El Agente Rigor decide `CUMPLE` vs `PARCIAL` por longitud de la respuesta**, una heurística sin validar más allá del primer paper real. La solución estable es salida estructurada validada (Sprint 5).
+- `--analyze` cuesta 9 consultas al RAG y 9 llamadas al LLM por paper — una por campo. Agrupar campos en menos llamadas está pendiente de valorar.
 - `SimplePDFParser` no detecta secciones reales, solo páginas — un `GrobidParser` con estructura real es una posible mejora futura, no implementada en este sprint.
 - PDFs escaneados sin texto extraíble no están soportados; haría falta añadir OCR.
 - Un único paper por consulta — el modo multi-paper (comparación entre varios documentos) llega en el Sprint 4.
 
 ## Roadmap
 
-Ver [`docs/ROADMAP.md`](docs/ROADMAP.md) para el detalle completo de los Sprints 2 a 6 (agentes con LangGraph, evaluación con Ragas + QASPER, observabilidad con Langfuse, guardrails, API y despliegue, y fine-tuning opcional con LoRA).
+| Sprint | Alcance | Estado |
+|---|---|---|
+| 1 | Pipeline RAG de extremo a extremo | Completo |
+| 2 | Agentes Extractor, Rigor y Resumen con LangGraph | Completo |
+| 3 | Agente Verificador, evals con QASPER + Ragas en CI | No iniciado |
+| 4 | Agente Comparador multi-paper, Langfuse, coste por request | No iniciado |
+| 5 | Guardrails (Pydantic, prompt injection), FastAPI, Docker, despliegue | No iniciado |
+| 6 | Fine-tuning con LoRA (opcional) | No iniciado |
+
+El alcance detallado de cada sprint, las decisiones de diseño y los bugs reales encontrados están en [`ESTADO_PROYECTO_LEIA.md`](ESTADO_PROYECTO_LEIA.md).

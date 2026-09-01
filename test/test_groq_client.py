@@ -1,7 +1,14 @@
+import httpx
 import pytest
+from groq import APIError
 
 from src.llm import groq_client as groq_client_module
-from src.llm.groq_client import GroqClient, GroqNotConfiguredError
+from src.llm.groq_client import (
+    GroqAPIError,
+    GroqClient,
+    GroqError,
+    GroqNotConfiguredError,
+)
 
 
 class _FakeMessage:
@@ -58,9 +65,15 @@ def groq_instances(monkeypatch):
 
 @pytest.fixture
 def configured_env(monkeypatch):
-    """Config por defecto para los tests que no la sobreescriben."""
+    """Config por defecto para los tests que no la sobreescriben.
+
+    GROQ_REASONING_EFFORT se fija a None a propósito: sin esto, el valor real
+    del `.env` de quien ejecute los tests se colaría dentro y cambiaría los
+    kwargs esperados en las llamadas a la API.
+    """
     monkeypatch.setattr(groq_client_module, "GROQ_API_KEY", "clave-de-config")
     monkeypatch.setattr(groq_client_module, "GROQ_MODEL", "modelo-de-config")
+    monkeypatch.setattr(groq_client_module, "GROQ_REASONING_EFFORT", None)
 
 
 @pytest.mark.parametrize("missing_key", [None, ""])
@@ -132,3 +145,86 @@ def test_chat_returns_an_empty_string_when_the_model_answers_none(configured_env
     groq_instances[0].chat.completions.response_content = None
 
     assert client.chat([{"role": "user", "content": "hola"}]) == ""
+
+
+# --- errores de la API durante la llamada ------------------------------------
+
+
+def _raise_api_error(**kwargs):
+    """Simula un 404 de modelo retirado: pasó de verdad en producción con
+    `llama-3.1-8b-instant` después de que Groq lo diera de baja."""
+    raise APIError(
+        message="The model `modelo-retirado` does not exist",
+        request=httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions"),
+        body=None,
+    )
+
+
+def test_chat_wraps_api_errors_so_the_groq_library_never_leaks_out(configured_env, groq_instances) -> None:
+    """Misma promesa que ParserError: quien llame captura GroqError y no
+    necesita importar nada de `groq`."""
+    client = GroqClient()
+    groq_instances[0].chat.completions.create = _raise_api_error
+
+    with pytest.raises(GroqAPIError):
+        client.chat([{"role": "user", "content": "hola"}])
+
+
+def test_the_wrapped_error_names_the_model_and_keeps_the_original_cause(configured_env, groq_instances) -> None:
+    client = GroqClient()
+    groq_instances[0].chat.completions.create = _raise_api_error
+
+    with pytest.raises(GroqAPIError) as error_info:
+        client.chat([{"role": "user", "content": "hola"}])
+
+    assert "modelo-de-config" in str(error_info.value)
+    assert isinstance(error_info.value.__cause__, APIError)
+
+
+def test_both_failure_modes_share_one_base_so_the_cli_needs_a_single_except(configured_env, groq_instances) -> None:
+    client = GroqClient()
+    groq_instances[0].chat.completions.create = _raise_api_error
+
+    with pytest.raises(GroqError):
+        client.chat([{"role": "user", "content": "hola"}])
+
+    assert issubclass(GroqNotConfiguredError, GroqError)
+
+
+# --- reasoning_effort ---------------------------------------------------------
+
+
+def test_chat_omits_reasoning_effort_when_nothing_is_configured(configured_env, groq_instances) -> None:
+    """Un modelo sin razonamiento (Llama) devuelve 400 si el parámetro llega,
+    aunque sea con valor "none" -- ver POSTMORTEM bug 6."""
+    GroqClient().chat([{"role": "user", "content": "hola"}])
+
+    assert "reasoning_effort" not in groq_instances[0].chat.completions.create_calls[0]
+
+
+def test_chat_uses_the_reasoning_effort_from_config_without_the_caller_knowing(
+    monkeypatch, configured_env, groq_instances
+) -> None:
+    """qa.py y los agentes llaman a chat() a secas: el ajuste del modelo con
+    razonamiento tiene que venir de config, no de cada llamante."""
+    monkeypatch.setattr(groq_client_module, "GROQ_REASONING_EFFORT", "none")
+
+    GroqClient().chat([{"role": "user", "content": "hola"}])
+
+    assert groq_instances[0].chat.completions.create_calls[0]["reasoning_effort"] == "none"
+
+
+def test_the_constructor_argument_overrides_config(monkeypatch, configured_env, groq_instances) -> None:
+    monkeypatch.setattr(groq_client_module, "GROQ_REASONING_EFFORT", "none")
+
+    GroqClient(reasoning_effort="high").chat([{"role": "user", "content": "hola"}])
+
+    assert groq_instances[0].chat.completions.create_calls[0]["reasoning_effort"] == "high"
+
+
+def test_the_call_argument_overrides_the_client_default(monkeypatch, configured_env, groq_instances) -> None:
+    monkeypatch.setattr(groq_client_module, "GROQ_REASONING_EFFORT", "none")
+
+    GroqClient().chat([{"role": "user", "content": "hola"}], reasoning_effort="high")
+
+    assert groq_instances[0].chat.completions.create_calls[0]["reasoning_effort"] == "high"
