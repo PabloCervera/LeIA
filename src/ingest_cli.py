@@ -2,6 +2,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from src.agents.orchestrator import run as run_agents
 from src.embeddings.embedder import SentenceTransformerEmbedder
 from src.ingest.chunker import Chunker
 from src.ingest.parser import ParserError, SimplePDFParser
@@ -23,11 +24,40 @@ def ingest(pdf_path: Path, paper_id: str) -> None:
     print(f"Indexado: {indexed} chunks con paper_id={paper_id}")
 
 
+def analyze(paper_id: str, llm) -> None:
+    """Ejecuta el grafo de agentes completo (Extractor -> Rigor -> Resumen)
+    y muestra el SummaryResult final por terminal."""
+    store = ChromaStore(embedder=SentenceTransformerEmbedder())
+    final_state = run_agents(paper_id, store=store, llm=llm)
+
+    summary = final_state["summary"]
+    if summary is None:
+        sys.exit("El grafo terminó sin generar resumen. Revisa el estado intermedio.")
+
+    print(summary.overview)
+
+    if summary.strengths:
+        print("\nFortalezas:")
+        for s in summary.strengths:
+            print(f"  + {s}")
+
+    if summary.limitations:
+        print("\nLimitaciones:")
+        for l in summary.limitations:
+            print(f"  - {l}")
+
+    if summary.citations:
+        print("\nCitas:")
+        for c in summary.citations:
+            print(f"  - página {c.page}: {c.value}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Ingesta y consulta de papers en LeIA")
     parser.add_argument("--pdf", type=Path, help="Ruta del PDF a ingestar")
-    parser.add_argument("--paper-id", help="Identificador del paper; obligatorio con --pdf y con --ask")
+    parser.add_argument("--paper-id", help="Identificador del paper; obligatorio con --pdf, --ask y --analyze")
     parser.add_argument("--ask", help="Pregunta a responder usando el paper ya ingestado")
+    parser.add_argument("--analyze", action="store_true", help="Ejecuta el flujo completo de agentes (Extractor -> Rigor -> Resumen) sobre el paper ya ingestado")
     args = parser.parse_args()
 
     if args.ask:
@@ -47,6 +77,18 @@ def main() -> None:
             print("\nFuentes:")
             for source in result.sources:
                 print(f"  - página {source.page}: {source.snippet}")
+        return
+
+    if args.analyze:
+        if not args.paper_id:
+            sys.exit("--analyze necesita también --paper-id: hay que saber qué paper procesar.")
+
+        try:
+            llm = GroqClient()
+        except GroqNotConfiguredError as error:
+            sys.exit(str(error))
+
+        analyze(args.paper_id, llm)
         return
 
     if args.pdf:
