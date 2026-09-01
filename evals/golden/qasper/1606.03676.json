@@ -1,0 +1,32 @@
+{
+  "paper": {
+    "paper_id": "qasper-1606.03676",
+    "title": "External Lexical Information for Multilingual Part-of-Speech Tagging",
+    "source_pdf": "arXiv:1606.03676",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "3ddff6b707767c3dd54d7104fe88b628765cae58",
+      "question": "which datasets did they experiment with?",
+      "should_answer": true,
+      "expected_pages": [
+        3
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Universal Dependencies v1.2 treebanks for the following 16 languages: Bulgarian, Croatian, Czech, Danish, English, French, German,\nIndonesian, Italian, Norwegian, Persian, Polish, Portuguese, Slovenian, Spanish, and Swedish"
+    },
+    {
+      "id": "0a5ffe4697913a57fda1fd5a188cd5ed59bdc5c7",
+      "question": "which languages are explored?",
+      "should_answer": true,
+      "expected_pages": [
+        3
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Bulgarian, Croatian, Czech, Danish, English, French, German, Indonesian, Italian, Norwegian, Persian, Polish, Portuguese, Slovenian, Spanish and Swedish"
+    }
+  ]
+}

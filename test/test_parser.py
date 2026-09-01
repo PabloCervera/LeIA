@@ -1,3 +1,8 @@
+"""Tests de SimplePDFParser y del contrato Parser.
+
+Los PDFs de prueba se generan al vuelo con fpdf2 en vez de guardar
+ficheros binarios fijos en el repositorio.
+"""
 from pathlib import Path
 
 import pytest

@@ -1,0 +1,346 @@
+{
+  "paper_id": "prueba",
+  "run_at": "2026-09-01T11:05:23",
+  "summary": {
+    "total": 16,
+    "passed": 9,
+    "page_hit_rate": 0.6923,
+    "undue_refusals": 7,
+    "hallucinations": 0
+  },
+  "results": [
+    {
+      "case_id": "research-question",
+      "question": "¿Cuál es la pregunta de investigación principal del paper?",
+      "passed": false,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para determinar cuál es la pregunta de investigación principal del paper. El contexto incluye el título, los autores, el resumen parcial (que describe el problema y la propuesta de método) y la bibliografía, pero no explicita la pregunta de investigación central.",
+      "retrieved_pages": [
+        1,
+        9,
+        1,
+        10,
+        9
+      ],
+      "expected_pages": [
+        1,
+        2
+      ],
+      "missing_keywords": [
+        "endoscop"
+      ],
+      "extractor_field": "research_question",
+      "failure_reason": "se negó a responder teniendo la respuesta en el paper"
+    },
+    {
+      "case_id": "methodology-overview",
+      "question": "¿Qué metodología o enfoque técnico utiliza el paper?",
+      "passed": false,
+      "answered": false,
+      "answer": "No tengo suficiente información.\n\nEl contexto proporcionado menciona que el método \"no requiere estimación de movimiento de cámara ni etiquetas de verdad terrestre ni simulaciones realistas\" (página 8) y que incluye una \"calibración geométrica basada en el modelo Scaramuzza\" en el conjunto de datos C3VD (página 5), pero no describe explícitamente la metodología o el enfoque técnico principal del paper en sí.",
+      "retrieved_pages": [
+        1,
+        8,
+        9,
+        10,
+        5
+      ],
+      "expected_pages": [
+        1,
+        2
+      ],
+      "missing_keywords": [
+        "albedo"
+      ],
+      "extractor_field": "methodology",
+      "failure_reason": "se negó a responder teniendo la respuesta en el paper"
+    },
+    {
+      "case_id": "architectures",
+      "question": "¿Qué arquitecturas de red neuronal implementa el paper?",
+      "passed": false,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para responder a la pregunta, ya que el texto solo contiene el título, los autores, el resumen parcial y la lista de referencias bibliográficas, pero no describe las arquitecturas de red neuronal específicas implementadas en el paper.",
+      "retrieved_pages": [
+        11,
+        10,
+        10,
+        1,
+        11
+      ],
+      "expected_pages": [
+        5
+      ],
+      "missing_keywords": [
+        "U-Net",
+        "DPT"
+      ],
+      "extractor_field": "methodology",
+      "failure_reason": "se negó a responder teniendo la respuesta en el paper"
+    },
+    {
+      "case_id": "datasets",
+      "question": "¿Qué dataset o datos utiliza el paper para sus experimentos?",
+      "passed": true,
+      "answered": true,
+      "answer": "El paper utiliza los siguientes datasets para sus experimentos:\n\n1.  **C3VD dataset**: Se menciona en el contexto de los resultados cualitativos y cuantitativos (Fragmento 1, página 7; Fragmento 2, página 6).\n2.  **EndoMapper dataset**: Se utiliza para presentar resultados cualitativos en imágenes reales de un colon humano (Fragmento 1, página 7).\n3.  **Dataset sintético**: Se menciona que se evaluó el rendimiento en un \"synthetic dataset\" y se comparó con los conjuntos de prueba sintéticos y de C3VD (Fragmento 2, página 6; Fragmento 5, página 7).",
+      "retrieved_pages": [
+        7,
+        6,
+        9,
+        9,
+        7
+      ],
+      "expected_pages": [
+        5,
+        6,
+        7
+      ],
+      "missing_keywords": [],
+      "extractor_field": "dataset",
+      "failure_reason": null
+    },
+    {
+      "case_id": "dataset-splits",
+      "question": "¿Cómo se reparten las imágenes entre entrenamiento y test en el dataset C3VD?",
+      "passed": false,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para responder a la pregunta sobre cómo se reparten las imágenes entre entrenamiento y test en el dataset C3VD.",
+      "retrieved_pages": [
+        6,
+        7,
+        6,
+        9,
+        9
+      ],
+      "expected_pages": [
+        5
+      ],
+      "missing_keywords": [],
+      "extractor_field": "dataset",
+      "failure_reason": "se negó a responder teniendo la respuesta en el paper"
+    },
+    {
+      "case_id": "hyperparameters-optimizer",
+      "question": "¿Qué optimizador y learning rate usa el paper para entrenar?",
+      "passed": true,
+      "answered": true,
+      "answer": "El paper utiliza el optimizador Adam con una tasa de aprendizaje (learning rate) de $10^{-4}$ [Fragmento 1 - página 5].",
+      "retrieved_pages": [
+        5,
+        10,
+        7,
+        7,
+        1
+      ],
+      "expected_pages": [
+        5
+      ],
+      "missing_keywords": [],
+      "extractor_field": "hyperparameters",
+      "failure_reason": null
+    },
+    {
+      "case_id": "hyperparameters-loss-weights",
+      "question": "¿Qué pesos usa el paper en los términos de la función de pérdida?",
+      "passed": false,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para responder a la pregunta, ya que el texto describe los términos de la función de pérdida ($L_p$, $L_s$, $L_{sp}$) y sus efectos en el estudio de ablation, pero no especifica los pesos numéricos asignados a cada término durante el entrenamiento.",
+      "retrieved_pages": [
+        7,
+        9,
+        4,
+        6,
+        8
+      ],
+      "expected_pages": [
+        5
+      ],
+      "missing_keywords": [
+        "0.1"
+      ],
+      "extractor_field": "hyperparameters",
+      "failure_reason": "se negó a responder teniendo la respuesta en el paper"
+    },
+    {
+      "case_id": "ttr-steps",
+      "question": "¿Cuántos pasos de optimización usa el refinamiento en tiempo de test (TTR)?",
+      "passed": true,
+      "answered": true,
+      "answer": "El refinamiento en tiempo de test (TTR) utiliza N = 20 pasos de optimización [Fragmento 1 - página 5].",
+      "retrieved_pages": [
+        5,
+        6,
+        7,
+        5,
+        7
+      ],
+      "expected_pages": [
+        5
+      ],
+      "missing_keywords": [],
+      "extractor_field": "hyperparameters",
+      "failure_reason": null
+    },
+    {
+      "case_id": "compute-infrastructure",
+      "question": "¿Qué infraestructura de cómputo (GPU, CPU, cluster) se usó para los experimentos?",
+      "passed": true,
+      "answered": true,
+      "answer": "Se utilizó una NVIDIA GeForce RTX 3090. [Fragmento 2 - página 6]",
+      "retrieved_pages": [
+        6,
+        6,
+        7,
+        3,
+        5
+      ],
+      "expected_pages": [
+        6
+      ],
+      "missing_keywords": [],
+      "extractor_field": "compute_infrastructure",
+      "failure_reason": null
+    },
+    {
+      "case_id": "metrics",
+      "question": "¿Qué métricas de evaluación reporta el paper?",
+      "passed": true,
+      "answered": true,
+      "answer": "El paper reporta las siguientes métricas de evaluación:\n\n*   **Para la estimación de profundidad (depth):** MedAE (Error Absoluto Mediano), RMSE (Raíz Cuadrática del Error Medio) y MAE (Error Absoluto Medio). Esto se menciona en los fragmentos de la página 6 y la página 7 [Fragmento 1, página 6; Fragmento 4, página 7].\n*   **Para la calidad de la imagen renderizada:** Se detallan métricas en la Tabla 2, aunque no se especifican sus nombres exactos en el texto proporcionado, se indica que sugieren la fortaleza de la señal de auto-supervisión [Fragmento 1, página 6].\n*   **Para las normales (normals):** MAE (Error Absoluto Medio), expresado en grados (◦). Esto se observa en la Tabla 5 de la página 7 y en la Tabla 4 de la página 7 [Fragmento 4, página 7; Fragmento 5, página 7].",
+      "retrieved_pages": [
+        6,
+        9,
+        6,
+        7,
+        7
+      ],
+      "expected_pages": [
+        6
+      ],
+      "missing_keywords": [],
+      "extractor_field": "metrics",
+      "failure_reason": null
+    },
+    {
+      "case_id": "baselines",
+      "question": "¿Contra qué métodos de referencia se compara el paper?",
+      "passed": false,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para responder a la pregunta, ya que los fragmentos muestran principalmente el título, el resumen parcial, la lista de autores y las referencias bibliográficas, pero no detallan los métodos de referencia específicos contra los cuales se realizó la comparación experimental.",
+      "retrieved_pages": [
+        1,
+        1,
+        10,
+        9,
+        11
+      ],
+      "expected_pages": [
+        6
+      ],
+      "missing_keywords": [
+        "Monodepth2"
+      ],
+      "extractor_field": "results",
+      "failure_reason": "se negó a responder teniendo la respuesta en el paper"
+    },
+    {
+      "case_id": "main-result",
+      "question": "¿Cuáles son los resultados principales del paper?",
+      "passed": false,
+      "answered": false,
+      "answer": "No tengo suficiente información. El contexto proporcionado menciona resultados cualitativos en imágenes reales de endoscopia (como la recuperación de mapas normales, de profundidad, albedos y colores de burbujas y fluidos) y hace referencia a una mejora dada por cada término, pero no enumera explícitamente los \"resultados principales\" del paper en su totalidad ni proporciona métricas cuantitativas generales, ya que indica que no hay datos de verdad absoluta disponibles para el conjunto de datos EndoMapper [Fragmento 2 - página 7].",
+      "retrieved_pages": [
+        6,
+        7,
+        9,
+        1,
+        10
+      ],
+      "expected_pages": [
+        6,
+        7
+      ],
+      "missing_keywords": [
+        "TTR"
+      ],
+      "extractor_field": "results",
+      "failure_reason": "se negó a responder teniendo la respuesta en el paper"
+    },
+    {
+      "case_id": "limitations",
+      "question": "¿Qué limitaciones reconocen los autores de su propio método?",
+      "passed": true,
+      "answered": true,
+      "answer": "Los autores reconocen las siguientes limitaciones:\n\n*   Sus predicciones de profundidad son \"up-to-scale\" (a escala relativa, no absoluta).\n*   Estimar la escala real no es sencillo, incluso si se conociera la ganancia automática de la cámara, ya que puede ser difícil aprender la escala del albedo.\n*   Asumen que la reflectancia lambertiana es predominante.\n\nFuente: página 7",
+      "retrieved_pages": [
+        11,
+        9,
+        3,
+        5,
+        7
+      ],
+      "expected_pages": [
+        7,
+        8
+      ],
+      "missing_keywords": [],
+      "extractor_field": null,
+      "failure_reason": null
+    },
+    {
+      "case_id": "code-availability-absent",
+      "question": "¿El paper menciona si el código está disponible públicamente, por ejemplo en un repositorio?",
+      "passed": true,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para responder si el código está disponible públicamente.",
+      "retrieved_pages": [
+        1,
+        10,
+        9,
+        11,
+        10
+      ],
+      "expected_pages": [],
+      "missing_keywords": [],
+      "extractor_field": "code_availability",
+      "failure_reason": null
+    },
+    {
+      "case_id": "result-variation-absent",
+      "question": "¿Los resultados se reportan con desviación estándar, error bars o intervalos de confianza?",
+      "passed": true,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para determinar si los resultados se reportan con desviación estándar, error bars o intervalos de confianza. Los fragmentos mencionan métricas como MAE, MedAE y RMSE (páginas 6 y 7), pero no especifican si incluyen medidas de dispersión estadística como las solicitadas.",
+      "retrieved_pages": [
+        6,
+        6,
+        7,
+        5,
+        7
+      ],
+      "expected_pages": [],
+      "missing_keywords": [],
+      "extractor_field": "result_variation",
+      "failure_reason": null
+    },
+    {
+      "case_id": "out-of-scope",
+      "question": "¿Qué precisión obtiene el método en imágenes de resonancia magnética?",
+      "passed": true,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para responder a la pregunta, ya que el texto menciona escáneres CT (tomografía computarizada) y endoscopía, pero no hace referencia a imágenes de resonancia magnética.",
+      "retrieved_pages": [
+        3,
+        5,
+        4,
+        8,
+        5
+      ],
+      "expected_pages": [],
+      "missing_keywords": [],
+      "extractor_field": null,
+      "failure_reason": null
+    }
+  ]
+}

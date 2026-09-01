@@ -1,0 +1,59 @@
+{
+  "paper": {
+    "paper_id": "qasper-1503.00841",
+    "title": "Robustly Leveraging Prior Knowledge in Text Classification",
+    "source_pdf": "arXiv:1503.00841",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "question": "What background knowledge do they leverage?",
+      "should_answer": true,
+      "expected_pages": [
+        2,
+        7
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "labeled features"
+    },
+    {
+      "id": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "question": "What are the three regularization terms?",
+      "should_answer": true,
+      "expected_pages": [
+        1
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "a regularization term associated with neutral features; the maximum entropy of class distribution regularization term; the KL divergence between reference and predicted class distribution"
+    },
+    {
+      "id": "76121e359dfe3f16c2a352bd35f28005f2a40da3",
+      "question": "What NLP tasks do they consider?",
+      "should_answer": true,
+      "expected_pages": [
+        6,
+        7
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "text classification for themes including sentiment, web-page, science, medical and healthcare"
+    },
+    {
+      "id": "02428a8fec9788f6dc3a86b5d5f3aa679935678d",
+      "question": "How do they define robustness of a model?",
+      "should_answer": true,
+      "expected_pages": [
+        1,
+        5,
+        8,
+        10
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "ability to accurately classify texts even when the amount of prior knowledge for different classes is unbalanced, and when the class distribution of the dataset is unbalanced"
+    }
+  ]
+}

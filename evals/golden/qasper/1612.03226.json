@@ -1,0 +1,56 @@
+{
+  "paper": {
+    "paper_id": "qasper-1612.03226",
+    "title": "Active Learning for Speech Recognition: the Power of Gradients",
+    "source_pdf": "arXiv:1612.03226",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "f94b53db307685d572aefad52cd55f53d23769c2",
+      "question": "How do they calculate variance from the model outputs?",
+      "should_answer": true,
+      "expected_pages": [
+        4,
+        5
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "reducing the variance of an estimator;  EGL method in BIBREF3 is almost the same as Eq. ( EQREF8 ), except the gradient's norm is not squared in BIBREF3"
+    },
+    {
+      "id": "aa7d327ef98f9f9847b447d4def04889b4508d7a",
+      "question": "How much data samples do they start with before obtaining the initial model labels?",
+      "should_answer": true,
+      "expected_pages": [
+        2,
+        6
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "1,700-hour ( INLINEFORM2 1.1M instances) unlabeled dataset"
+    },
+    {
+      "id": "b8d7d055ddb94f5826a9aad7479b4a92a9c8a2f0",
+      "question": "Which model do they use for end-to-end speech recognition?",
+      "should_answer": true,
+      "expected_pages": [
+        6
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "RNN"
+    },
+    {
+      "id": "551457ed34ca7fc0878c85bc664b135c21059b58",
+      "question": "Which dataset do they use?",
+      "should_answer": true,
+      "expected_pages": [
+        6
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "190 hours ( INLINEFORM1 100K instances)"
+    }
+  ]
+}

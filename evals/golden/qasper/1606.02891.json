@@ -1,0 +1,21 @@
+{
+  "paper": {
+    "paper_id": "qasper-1606.02891",
+    "title": "Edinburgh Neural Machine Translation Systems for WMT 16",
+    "source_pdf": "arXiv:1606.02891",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "642e8cf1d39faa1cd985d16750cdc6696c52db2f",
+      "question": "what are the baseline systems?",
+      "should_answer": true,
+      "expected_pages": [
+        2
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "attentional encoder-decoder networks BIBREF0"
+    }
+  ]
+}

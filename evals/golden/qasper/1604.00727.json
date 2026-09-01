@@ -1,0 +1,32 @@
+{
+  "paper": {
+    "paper_id": "qasper-1604.00727",
+    "title": "Character-Level Question Answering with Attention",
+    "source_pdf": "arXiv:1604.00727",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "784ce5a983c5f2cc95a2c60ce66f2a8a50f3636f",
+      "question": "Do the authors also try the model on other datasets?",
+      "should_answer": true,
+      "expected_pages": [
+        9
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "No"
+    },
+    {
+      "id": "7705dd04acedaefee30d8b2c9978537afb2040dc",
+      "question": "What word level and character level model baselines are used?",
+      "should_answer": true,
+      "expected_pages": [
+        9
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "None"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "paper": {
+    "paper_id": "qasper-1608.06757",
+    "title": "Robust Named Entity Recognition in Idiosyncratic Domains",
+    "source_pdf": "arXiv:1608.06757",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "8eefa116e3c3d3db751423cc4095d1c4153d3a5f",
+      "question": "what standard dataset were used?",
+      "should_answer": true,
+      "expected_pages": [
+        7
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "The GENIA Corpus ; CoNLL2003"
+    }
+  ]
+}

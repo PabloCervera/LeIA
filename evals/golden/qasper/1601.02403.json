@@ -1,0 +1,74 @@
+{
+  "paper": {
+    "paper_id": "qasper-1601.02403",
+    "title": "Argumentation Mining in User-Generated Web Discourse",
+    "source_pdf": "arXiv:1601.02403",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "question": "Do they report results only on English data?",
+      "should_answer": true,
+      "expected_pages": [
+        12
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Yes"
+    },
+    {
+      "id": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "question": "What argument components do the ML methods aim to identify?",
+      "should_answer": true,
+      "expected_pages": [
+        15
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "claim, premise, backing, rebuttal, and refutation"
+    },
+    {
+      "id": "7697baf8d8d582c1f664a614f6332121061f87db",
+      "question": "Which machine learning methods are used in experiments?",
+      "should_answer": true,
+      "expected_pages": [
+        18
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Structural Support Vector Machine"
+    },
+    {
+      "id": "1cb100182508cf55b3509283c0e2bbcd527d625e",
+      "question": "How is the data in the new corpus come sourced?",
+      "should_answer": true,
+      "expected_pages": [
+        12
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "user comments to newswire articles or to blog posts; forum posts; blog posts; newswire articles"
+    },
+    {
+      "id": "206739417251064b910ae9e5ff096e867ee10fb8",
+      "question": "What argumentation phenomena encounter in actual data are now accounted for by this work?",
+      "should_answer": false,
+      "expected_pages": [],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Los anotadores de QASPER marcaron esta pregunta como no contestable con el contenido del paper."
+    },
+    {
+      "id": "d6401cece55a14d2a35ba797a0878dfe2deabedc",
+      "question": "What challenges do different registers and domains pose to this task?",
+      "should_answer": true,
+      "expected_pages": [
+        12
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "linguistic variability"
+    }
+  ]
+}

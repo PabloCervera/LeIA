@@ -1,0 +1,77 @@
+{
+  "paper": {
+    "paper_id": "qasper-1603.01514",
+    "title": "A Bayesian Model of Multilingual Unsupervised Semantic Role Induction",
+    "source_pdf": "arXiv:1603.01514",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "question": "What baseline model is used?",
+      "should_answer": true,
+      "expected_pages": [
+        7
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "same baseline as used by lang2011unsupervised"
+    },
+    {
+      "id": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "question": "Which additional latent variables are used in the model?",
+      "should_answer": true,
+      "expected_pages": [
+        1,
+        4
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "CLV as a parent of the two corresponding role variables"
+    },
+    {
+      "id": "747b847d687f703cc20a87877c5b138f26ff137d",
+      "question": "Which parallel corpora are used?",
+      "should_answer": true,
+      "expected_pages": [
+        9
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "English (EN) and German (DE) sections of the CoNLL 2009 corpus BIBREF13; EN-DE section of the Europarl corpus BIBREF14"
+    },
+    {
+      "id": "111afb77cfbf4c98e0458606378fa63a0e965e36",
+      "question": "Overall, does having parallel data improve semantic role induction across multiple languages?",
+      "should_answer": true,
+      "expected_pages": [
+        14
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "No"
+    },
+    {
+      "id": "6568a31241167f618ef5ede939053feaa2fb0d7e",
+      "question": "Do they add one latent variable for each language pair in their Bayesian model?",
+      "should_answer": true,
+      "expected_pages": [
+        4
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Yes"
+    },
+    {
+      "id": "50cc6c5f2dcf5fb87b56007f6a825fa7c90b64ed",
+      "question": "What does an individual model consist of?",
+      "should_answer": true,
+      "expected_pages": [
+        3
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Bayesian model of garg2012unsupervised as our base monolingual model"
+    }
+  ]
+}

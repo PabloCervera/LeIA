@@ -1,0 +1,30 @@
+{
+  "paper": {
+    "paper_id": "qasper-1703.04001",
+    "title": "Language Use Matters: Analysis of the Linguistic Structure of Question Texts Can Characterize Answerability in Quora",
+    "source_pdf": "arXiv:1703.04001",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "4e1a67f8dc68b55a5ce18e6cd385ae9ab90d891f",
+      "question": "Does the experiments focus on a specific domain?",
+      "should_answer": true,
+      "expected_pages": [
+        2
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "No"
+    },
+    {
+      "id": "6c96e910bd98c9fd58ba2050f99b9c9bac69840a",
+      "question": "how many training samples do you have for training?",
+      "should_answer": false,
+      "expected_pages": [],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Los anotadores de QASPER marcaron esta pregunta como no contestable con el contenido del paper."
+    }
+  ]
+}

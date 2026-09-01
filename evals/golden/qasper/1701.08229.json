@@ -1,0 +1,54 @@
+{
+  "paper": {
+    "paper_id": "qasper-1701.08229",
+    "title": "Feature Studies to Inform the Classification of Depressive Symptoms from Twitter Data for Population Health",
+    "source_pdf": "arXiv:1701.08229",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "00c57e45ac6afbdfa67350a57e81b4fad0ed2885",
+      "question": "Do they evaluate only on English datasets?",
+      "should_answer": true,
+      "expected_pages": [
+        2
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Yes"
+    },
+    {
+      "id": "22714f6cad2d5c54c28823e7285dc85e8d6bc109",
+      "question": "What are the three steps to feature elimination?",
+      "should_answer": true,
+      "expected_pages": [
+        5
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Reduction; Selection; Rank"
+    },
+    {
+      "id": "82642d3111287abf736b781043d49536fe48c350",
+      "question": "How is the dataset annotated?",
+      "should_answer": true,
+      "expected_pages": [
+        2
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "no evidence of depression; depressed mood; disturbed sleep; fatigue or loss of energy"
+    },
+    {
+      "id": "5a81732d52f64e81f1f83e8fd3514251227efbc7",
+      "question": "What dataset is used for this study?",
+      "should_answer": true,
+      "expected_pages": [
+        2
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "BIBREF12 , BIBREF13"
+    }
+  ]
+}

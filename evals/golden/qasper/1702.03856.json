@@ -1,0 +1,36 @@
+{
+  "paper": {
+    "paper_id": "qasper-1702.03856",
+    "title": "Towards speech-to-text translation without speech recognition",
+    "source_pdf": "arXiv:1702.03856",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "53aa07cc4cc4e7107789ae637dbda8c9f6c1e6aa",
+      "question": "what challenges are identified?",
+      "should_answer": true,
+      "expected_pages": [
+        1,
+        4,
+        5,
+        6,
+        7
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Assigning wrong words to a cluster; Splitting words across different clusters; sparse, giving low coverage"
+    },
+    {
+      "id": "72755c2d79210857cfff60bfbcb55f83c71ada51",
+      "question": "what is the size of the speech corpus?",
+      "should_answer": true,
+      "expected_pages": [
+        3
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "104 telephone calls; transcripts contain 168,195 Spanish word tokens;  translations contain 159,777 English word tokens"
+    }
+  ]
+}

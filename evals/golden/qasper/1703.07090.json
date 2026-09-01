@@ -1,0 +1,33 @@
+{
+  "paper": {
+    "paper_id": "qasper-1703.07090",
+    "title": "Deep LSTM for Large Vocabulary Continuous Speech Recognition",
+    "source_pdf": "arXiv:1703.07090",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "8060a773f6a136944f7b59758d08cc6f2a59693b",
+      "question": "how small of a dataset did they train on?",
+      "should_answer": true,
+      "expected_pages": [
+        1,
+        9
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "1000 hours data"
+    },
+    {
+      "id": "c0af8b7bf52dc15e0b33704822c4a34077e09cd1",
+      "question": "which lstm models did they compare with?",
+      "should_answer": true,
+      "expected_pages": [
+        6
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Unidirectional LSTM networks with 2, 6, 7, 8, and  9 layers."
+    }
+  ]
+}

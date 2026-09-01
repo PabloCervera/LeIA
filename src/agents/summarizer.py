@@ -17,6 +17,12 @@ _NOT_SPECIFIED = "no especificado en el paper"
 
 @dataclass
 class SummaryResult:
+    """El informe final que ve el usuario.
+
+    Las citas van en su propia lista, separadas de la prosa, para que se
+    puedan verificar una a una contra el PDF.
+    """
+
     paper_id: str
     overview: str
     strengths: list[str]
@@ -25,6 +31,10 @@ class SummaryResult:
 
 
 def _value_or_default(item: SourcedItem | None) -> str:
+    """Texto del dato, o una frase neutra si el paper no lo reporta.
+
+    Nunca inventa un valor: decir "no especificado" es la respuesta correcta.
+    """
     return item.value if item is not None else _NOT_SPECIFIED
 
 
@@ -40,6 +50,7 @@ def _build_overview(extraction: ExtractionResult) -> str:
 
 
 def _build_strengths(evaluation: EvaluationResult) -> list[str]:
+    """Fortalezas del paper: solo los ítems del checklist que cumplen."""
     return [
         f"{i.item}: {i.justification}"
         for i in evaluation.items

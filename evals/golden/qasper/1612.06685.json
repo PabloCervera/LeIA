@@ -1,0 +1,34 @@
+{
+  "paper": {
+    "paper_id": "qasper-1612.06685",
+    "title": "Stateology: State-Level Interactive Charting of Language, Feelings, and Values",
+    "source_pdf": "arXiv:1612.06685",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "8d4ac4afbf5b14f412171729ceb5e822afcfa3f4",
+      "question": "Do they build a model to automatically detect demographic, lingustic or psycological dimensons of people?",
+      "should_answer": true,
+      "expected_pages": [
+        6
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "No"
+    },
+    {
+      "id": "3c93894c4baf49deacc6ed2a14ef5e0f13b7d96f",
+      "question": "Which demographic dimensions of people do they obtain?",
+      "should_answer": true,
+      "expected_pages": [
+        2,
+        3,
+        4
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "occupation; industry; profile information; language use; gender "
+    }
+  ]
+}

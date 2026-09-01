@@ -1,0 +1,22 @@
+{
+  "paper": {
+    "paper_id": "qasper-1701.02962",
+    "title": "Distinguishing Antonyms and Synonyms in a Pattern-based Neural Network",
+    "source_pdf": "arXiv:1701.02962",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "2fbb6322e485e7743ec3fb4bb02d44bf4b5ea8a6",
+      "question": "What dataset do they use to evaluate their method?",
+      "should_answer": true,
+      "expected_pages": [
+        9,
+        10
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "antonym and synonym pairs; collected from WordNet BIBREF9 and Wordnik"
+    }
+  ]
+}

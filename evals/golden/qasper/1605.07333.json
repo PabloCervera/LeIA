@@ -1,0 +1,66 @@
+{
+  "paper": {
+    "paper_id": "qasper-1605.07333",
+    "title": "Combining Recurrent and Convolutional Neural Networks for Relation Classification",
+    "source_pdf": "arXiv:1605.07333",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "6cd8bad8a031ce6d802ded90f9754088e0c8d653",
+      "question": "By how much does their best model outperform the state-of-the-art?",
+      "should_answer": true,
+      "expected_pages": [
+        15
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "0.8% F1 better than the best state-of-the-art"
+    },
+    {
+      "id": "30eacb4595014c9c0e5ee9669103d003cfdfe1e5",
+      "question": "Which dataset do they train their models on?",
+      "should_answer": true,
+      "expected_pages": [
+        11
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "relation classification dataset of the SemEval 2010 task 8"
+    },
+    {
+      "id": "0f7867f888109b9e000ef68965df4dde2511a55f",
+      "question": "How does their simple voting scheme work?",
+      "should_answer": true,
+      "expected_pages": [
+        14
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "we apply several CNN and RNN models presented in Tables TABREF12 and TABREF14 and predict the class with the most votes; In case of a tie, we pick one of the most frequent classes randomly"
+    },
+    {
+      "id": "e2e977d7222654ee8d983fd8ba63b930e9a5a691",
+      "question": "Which variant of the recurrent neural network do they use?",
+      "should_answer": true,
+      "expected_pages": [
+        13
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "uni-directional RNN"
+    },
+    {
+      "id": "0cfe0e33fbb100751fc0916001a5a19498ae8cb5",
+      "question": "How do they obtain the new context represetation?",
+      "should_answer": true,
+      "expected_pages": [
+        1,
+        4
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "They use two independent convolutional and max-pooling layers on (1) a combination of the left context, the left entity and the middle context; and (2) a combination of the middle context, the right entity and the right context. They concatenated the two results after pooling to get the new context representation."
+    }
+  ]
+}

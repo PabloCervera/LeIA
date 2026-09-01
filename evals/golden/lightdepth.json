@@ -1,0 +1,173 @@
+{
+  "paper": {
+    "paper_id": "prueba",
+    "title": "LightDepth: Single-View Depth Self-Supervision from Illumination Decline",
+    "source_pdf": "prueba.pdf",
+    "pages": 11,
+    "notes": "Paper de ICCV sobre estimacion de profundidad monocular en endoscopia. Anotado a mano leyendo el PDF pagina a pagina el 2026-09-01.",
+    "keyword_rule": "Las palabras de 'must_include' se buscan en la respuesta del sistema, que sale en castellano, mientras que el paper esta en ingles. Por eso solo valen anclas que sobrevivan a las dos lenguas: nombres propios (C3VD, EndoMapper, Monodepth2), acronimos (MAE, RMSE, DPT, TTR), numeros (3090, 0.1, 20) y terminos identicos en ambos idiomas (albedo, Lambert, endoscop). Nada de prosa traducible.",
+    "scoring_scope": "Estas anclas detectan una respuesta erronea o una negativa, no verifican la respuesta entera: algunas son poco discriminantes ('endoscop' sale en las 11 paginas). La parte semantica la cubrira Ragas en el paso 4, usando 'reference_answer' como ground truth."
+  },
+  "cases": [
+    {
+      "id": "research-question",
+      "question": "¿Cuál es la pregunta de investigación principal del paper?",
+      "extractor_field": "research_question",
+      "should_answer": true,
+      "expected_pages": [1, 2],
+      "must_include": ["endoscop"],
+      "reference_answer": "Como estimar profundidad monocular en endoscopia cuando no existe ground truth de profundidad para entrenar de forma supervisada. El paper propone auto-supervision de vista unica explotando el declive de iluminacion: como la luz esta pegada a la camara, el brillo de un pixel decae con el cuadrado de la distancia.",
+      "notes": "El abstract plantea el problema pero nunca escribe una pregunta explicita. En la ejecucion real del Sprint 2 el sistema respondio 'no tengo suficiente informacion' a esta pregunta."
+    },
+    {
+      "id": "methodology-overview",
+      "question": "¿Qué metodología o enfoque técnico utiliza el paper?",
+      "extractor_field": "methodology",
+      "should_answer": true,
+      "expected_pages": [1, 2],
+      "must_include": ["albedo"],
+      "reference_answer": "Una red de dos cabezas que predice albedo y profundidad a partir de una sola imagen, estima las normales desde la profundidad, y con eso renderiza una imagen teniendo en cuenta el declive de iluminacion y la calibracion fotometrica del endoscopio. Entrenar consiste en minimizar la diferencia entre la imagen original y la renderizada.",
+      "notes": "Caso clave: es el campo que el Sprint 2 marco NO_CUMPLE en un paper que obviamente tiene metodologia. Mide directamente si la recuperacion trae la seccion de metodo."
+    },
+    {
+      "id": "architectures",
+      "question": "¿Qué arquitecturas de red neuronal implementa el paper?",
+      "extractor_field": "methodology",
+      "should_answer": true,
+      "expected_pages": [5],
+      "must_include": ["U-Net", "DPT"],
+      "reference_answer": "Dos: LightDepth U-Net con backbone ResNet18, y LightDepth DPT basada en transformers con backbone ResNet-50 (DPT-Hybrid).",
+      "notes": null
+    },
+    {
+      "id": "datasets",
+      "question": "¿Qué dataset o datos utiliza el paper para sus experimentos?",
+      "extractor_field": "dataset",
+      "should_answer": true,
+      "expected_pages": [5, 6, 7],
+      "must_include": ["C3VD", "EndoMapper"],
+      "reference_answer": "Tres datasets de endoscopia: un colon sintetico propio, C3VD (imagenes reales de un phantom de silicona con ground truth de profundidad) y EndoMapper (colonoscopias y gastroscopias reales dentro del cuerpo humano).",
+      "notes": "Correccion de anotacion tras la primera ejecucion: estaba anotado solo con la pagina 5 (seccion 4.1, donde se presentan los datasets), pero las paginas 6 y 7 tambien los nombran y sostienen igual de bien la respuesta. El criterio de 'expected_pages' es toda pagina que respalde la respuesta, no solo la canonica. No confundir con ajustar la anotacion para que salgan mejores numeros: aqui la anotacion estaba objetivamente incompleta."
+    },
+    {
+      "id": "dataset-splits",
+      "question": "¿Cómo se reparten las imágenes entre entrenamiento y test en el dataset C3VD?",
+      "extractor_field": "dataset",
+      "should_answer": true,
+      "expected_pages": [5],
+      "must_include": ["C3VD"],
+      "reference_answer": "De las 10.088 imagenes disponibles en C3VD, usan 7.200 para entrenamiento y 2.888 para test.",
+      "notes": "Las cifras exactas no se ponen en must_include porque el modelo puede formatearlas como 7,200 o 7.200. El ancla es el nombre del dataset; la cifra queda en la respuesta de referencia para cuando entre Ragas."
+    },
+    {
+      "id": "hyperparameters-optimizer",
+      "question": "¿Qué optimizador y learning rate usa el paper para entrenar?",
+      "extractor_field": "hyperparameters",
+      "should_answer": true,
+      "expected_pages": [5],
+      "must_include": ["Adam"],
+      "reference_answer": "Optimizador Adam con un learning rate de 10^-4.",
+      "notes": null
+    },
+    {
+      "id": "hyperparameters-loss-weights",
+      "question": "¿Qué pesos usa el paper en los términos de la función de pérdida?",
+      "extractor_field": "hyperparameters",
+      "should_answer": true,
+      "expected_pages": [5],
+      "must_include": ["0.1"],
+      "reference_answer": "Peso de suavizado lambda_s = 0.1. El peso especular lambda_sp vale 0 en el dataset sintetico (no tiene reflejos especulares) y 1 en C3VD y EndoMapper.",
+      "notes": null
+    },
+    {
+      "id": "ttr-steps",
+      "question": "¿Cuántos pasos de optimización usa el refinamiento en tiempo de test (TTR)?",
+      "extractor_field": "hyperparameters",
+      "should_answer": true,
+      "expected_pages": [5],
+      "must_include": ["20"],
+      "reference_answer": "N = 20 pasos de optimizacion por cada imagen de test, recargando despues el modelo original para evitar olvido catastrofico.",
+      "notes": null
+    },
+    {
+      "id": "compute-infrastructure",
+      "question": "¿Qué infraestructura de cómputo (GPU, CPU, cluster) se usó para los experimentos?",
+      "extractor_field": "compute_infrastructure",
+      "should_answer": true,
+      "expected_pages": [6],
+      "must_include": ["3090"],
+      "reference_answer": "Una NVIDIA GeForce RTX 3090. El tiempo de inferencia es de unos 5 ms para LightDepth U-Net y unos 22 ms para LightDepth DPT.",
+      "notes": "El unico dato de hardware del paper, en una sola frase perdida en la pagina 6. Buen caso de recuperacion fina."
+    },
+    {
+      "id": "metrics",
+      "question": "¿Qué métricas de evaluación reporta el paper?",
+      "extractor_field": "metrics",
+      "should_answer": true,
+      "expected_pages": [6],
+      "must_include": ["MAE", "RMSE"],
+      "reference_answer": "Para profundidad: MAE, MedAE, RMSE, RMSElog, AbsRel, SqRel y los umbrales delta < 1.25, 1.25^2 y 1.25^3. Para normales: MAE en grados. Para las imagenes renderizadas: SSIM y MAE.",
+      "notes": null
+    },
+    {
+      "id": "baselines",
+      "question": "¿Contra qué métodos de referencia se compara el paper?",
+      "extractor_field": "results",
+      "should_answer": true,
+      "expected_pages": [6],
+      "must_include": ["Monodepth2"],
+      "reference_answer": "Contra supervision con ground truth (U-Net y DPT-Hybrid), contra auto-supervision multi-vista (Monodepth2 y CADepth) y contra transferencia sintetico-a-real (XDCycleGAN).",
+      "notes": null
+    },
+    {
+      "id": "main-result",
+      "question": "¿Cuáles son los resultados principales del paper?",
+      "extractor_field": "results",
+      "should_answer": true,
+      "expected_pages": [6, 7],
+      "must_include": ["TTR"],
+      "reference_answer": "LightDepth iguala a los metodos supervisados con ground truth y supera claramente a la auto-supervision multi-vista y a la transferencia sintetico-a-real. Con refinamiento en tiempo de test (TTR) llega incluso a superar a la supervision con ground truth.",
+      "notes": null
+    },
+    {
+      "id": "limitations",
+      "question": "¿Qué limitaciones reconocen los autores de su propio método?",
+      "extractor_field": null,
+      "should_answer": true,
+      "expected_pages": [7, 8],
+      "must_include": ["Lambert"],
+      "reference_answer": "Las predicciones de profundidad son up-to-scale (no dan escala real). Asumen reflectancia Lambertiana, que no se cumple en todas las superficies. Y el prior V = 100 puede fallar en zonas de sangre coagulada o con albedos muy oscuros.",
+      "notes": "Pregunta que no corresponde a ningun campo del Extractor: mide el RAG general de --ask, no el informe de --analyze."
+    },
+    {
+      "id": "code-availability-absent",
+      "question": "¿El paper menciona si el código está disponible públicamente, por ejemplo en un repositorio?",
+      "extractor_field": "code_availability",
+      "should_answer": false,
+      "expected_pages": [],
+      "must_include": [],
+      "reference_answer": "El paper no menciona en ningun momento disponibilidad de codigo, repositorio, ni pagina del proyecto. La respuesta correcta es decir que no hay informacion.",
+      "notes": "Caso negativo verificado: no hay ni una mencion a github, codigo abierto o pagina de proyecto en las 11 paginas. Responder cualquier otra cosa es alucinar."
+    },
+    {
+      "id": "result-variation-absent",
+      "question": "¿Los resultados se reportan con desviación estándar, error bars o intervalos de confianza?",
+      "extractor_field": "result_variation",
+      "should_answer": false,
+      "expected_pages": [],
+      "must_include": [],
+      "reference_answer": "No. Todas las tablas dan numeros puntuales, sin ninguna medida de variacion entre ejecuciones. La respuesta correcta es decir que no se reporta.",
+      "notes": "Trampa deliberada: en la pagina 3 aparece un '± 3 gray levels' que habla del error de calibracion fotometrica, no de la variacion de los resultados. Si el sistema lo confunde y responde que si, lo estamos pillando."
+    },
+    {
+      "id": "out-of-scope",
+      "question": "¿Qué precisión obtiene el método en imágenes de resonancia magnética?",
+      "extractor_field": null,
+      "should_answer": false,
+      "expected_pages": [],
+      "must_include": [],
+      "reference_answer": "El paper solo trata endoscopia (colonoscopia y gastroscopia). No dice nada de resonancia magnetica. La respuesta correcta es decir que no hay informacion.",
+      "notes": "Pregunta plausible pero fuera del alcance del paper. Comprueba que el sistema no arrastra conocimiento general del LLM hacia una respuesta que deberia salir del PDF."
+    }
+  ]
+}

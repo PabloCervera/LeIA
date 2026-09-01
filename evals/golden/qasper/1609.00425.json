@@ -1,0 +1,33 @@
+{
+  "paper": {
+    "paper_id": "qasper-1609.00425",
+    "title": "Identifying Dogmatism in Social Media: Signals and Models",
+    "source_pdf": "arXiv:1609.00425",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "b6ae8e10c6a0d34c834f18f66ab730b670fb528c",
+      "question": "what are the topics pulled from Reddit?",
+      "should_answer": true,
+      "expected_pages": [
+        2,
+        5
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "politics, business, science, and AskReddit, and 1000 additional posts from the Reddit frontpage. "
+    },
+    {
+      "id": "a87a009c242d57c51fc94fe312af5e02070f898b",
+      "question": "What predictive model do they build?",
+      "should_answer": true,
+      "expected_pages": [
+        4
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "logistic regression models"
+    }
+  ]
+}

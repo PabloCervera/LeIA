@@ -1,0 +1,21 @@
+{
+  "paper": {
+    "paper_id": "qasper-1705.05437",
+    "title": "A Biomedical Information Extraction Primer for NLP Researchers",
+    "source_pdf": "arXiv:1705.05437",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "cf874cd9023d901e10aa8664b813d32501e7e4d2",
+      "question": "What is NER?",
+      "should_answer": true,
+      "expected_pages": [
+        2
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Named Entity Recognition"
+    }
+  ]
+}

@@ -5,7 +5,6 @@ heredar de nada. Ningún test toca red, API real ni modelo de embeddings.
 """
 from src.agents.extractor import (
     _QUESTIONS,
-    _is_refusal,
     ExtractionResult,
     SourcedItem,
     _first_source,
@@ -26,8 +25,22 @@ class FakeStore:
         self._chunks = chunks if chunks is not None else []
         self.query_calls: list[dict] = []
 
-    def query(self, question: str, top_k: int = 5, paper_id: str | None = None) -> list[RetrievedChunk]:
-        self.query_calls.append({"question": question, "top_k": top_k, "paper_id": paper_id})
+    def query(
+        self,
+        question: str,
+        top_k: int = 5,
+        paper_id: str | None = None,
+        include_references: bool = False,
+    ) -> list[RetrievedChunk]:
+        """Registra la llamada, incluido si se pidieron las referencias."""
+        self.query_calls.append(
+            {
+                "question": question,
+                "top_k": top_k,
+                "paper_id": paper_id,
+                "include_references": include_references,
+            }
+        )
         return self._chunks
 
 
@@ -181,35 +194,6 @@ REAL_ANSWERS = [
     "Se utilizó una NVIDIA GeForce RTX 3090.",
     "Basado en el contexto proporcionado, el paper reporta MAE, MedAE y RMSE.",
 ]
-
-
-def test_is_refusal_detects_the_refusals_seen_in_a_real_run() -> None:
-    assert all(_is_refusal(text) for text in REAL_REFUSALS)
-
-
-def test_is_refusal_leaves_the_real_answers_of_that_same_run_alone() -> None:
-    assert not any(_is_refusal(text) for text in REAL_ANSWERS)
-
-
-def test_is_refusal_ignores_a_late_mention_of_missing_data() -> None:
-    """Una respuesta buena puede aclarar de pasada que algo falta; eso no la
-    convierte en una negativa y el dato que sí trae hay que conservarlo."""
-    answer = (
-        "El paper entrena con el dataset C3VD y con EndoMapper, ambos de colonoscopia, "
-        "usando las particiones oficiales de train y test descritas por los autores. "
-        "El tamaño exacto de cada partición no se menciona en el texto."
-    )
-
-    assert not _is_refusal(answer)
-
-
-def test_is_refusal_survives_markdown_and_capitalisation() -> None:
-    assert _is_refusal("**No se especifica** en el paper.")
-
-
-def test_is_refusal_survives_missing_accents() -> None:
-    """El modelo no siempre acentúa igual; la detección no debe depender de eso."""
-    assert _is_refusal("No tengo suficiente informacion en el contexto.")
 
 
 def test_a_refused_field_is_not_extracted_even_though_there_are_chunks() -> None:

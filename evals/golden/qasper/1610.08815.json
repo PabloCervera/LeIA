@@ -1,0 +1,45 @@
+{
+  "paper": {
+    "paper_id": "qasper-1610.08815",
+    "title": "A Deeper Look into Sarcastic Tweets Using Deep Convolutional Neural Networks",
+    "source_pdf": "arXiv:1610.08815",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "3a6e843c6c81244c14730295cfb8b865cd7ede46",
+      "question": "What are the state of the art models?",
+      "should_answer": true,
+      "expected_pages": [
+        13,
+        16
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "BIBREF9 ; BIBREF8 "
+    },
+    {
+      "id": "fabf6fdcfb4c4c7affaa1e4336658c1e6635b1bf",
+      "question": "Which benchmark datasets are used?",
+      "should_answer": true,
+      "expected_pages": [
+        6,
+        11
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Semeval 2014 BIBREF34 Twitter Sentiment Analysis Dataset ;  dataset was created by BIBREF8;  English dataset from BIBREF8;  dataset from The Sarcasm Detector"
+    },
+    {
+      "id": "1beb4a590fa6127a138f4ed1dd13d5d51cc96809",
+      "question": "What are the network's baseline features?",
+      "should_answer": true,
+      "expected_pages": [
+        9
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": " The features extracted from CNN."
+    }
+  ]
+}

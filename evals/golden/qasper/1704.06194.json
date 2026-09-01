@@ -1,0 +1,54 @@
+{
+  "paper": {
+    "paper_id": "qasper-1704.06194",
+    "title": "Improved Neural Relation Detection for Knowledge Base Question Answering",
+    "source_pdf": "arXiv:1704.06194",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "9ee07edc371e014df686ced4fb0c3a7b9ce3d5dc",
+      "question": "On which benchmarks they achieve the state of the art?",
+      "should_answer": true,
+      "expected_pages": [
+        15
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "SimpleQuestions; WebQSP"
+    },
+    {
+      "id": "d3aa0449708cc861a51551b128d73e11d62207d2",
+      "question": "What they use in their propsoed framework?",
+      "should_answer": true,
+      "expected_pages": [
+        1
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "break the relation names into word sequences;  relation-level and word-level relation representations; bidirectional LSTMs (BiLSTMs);  residual learning method"
+    },
+    {
+      "id": "cfbec1ef032ac968560a7c76dec70faf1269b27c",
+      "question": "What does KBQA abbreviate for",
+      "should_answer": true,
+      "expected_pages": [
+        1
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Knowledge Base Question Answering"
+    },
+    {
+      "id": "c0e341c4d2253eb42c8840381b082aae274eddad",
+      "question": "What is te core component for KBQA?",
+      "should_answer": true,
+      "expected_pages": [
+        1
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "answer questions by obtaining information from KB tuples "
+    }
+  ]
+}

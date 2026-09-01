@@ -2,7 +2,7 @@
 
 > Un **LE**ctor con **IA**: asistente para revisión de literatura científica, con RAG citado a nivel de página. Segundo proyecto de portfolio, complementario a VigIA.
 
-**Estado actual: Sprints 1 y 2 completos.** Pipeline de RAG funcionando de extremo a extremo — ingesta de un PDF, chunking, embeddings, indexado en una base vectorial y preguntas en lenguaje natural con respuesta basada únicamente en el contenido del paper, citando la página de cada fuente usada. Sobre ese pipeline, el Sprint 2 añade tres agentes orquestados con LangGraph (Extractor, Rigor y Resumen) detrás de `--analyze`: extraen los datos del paper campo a campo, los evalúan contra un subconjunto del *ML Reproducibility Checklist* y producen un informe con las páginas citadas. El Comparador, el Verificador, la evaluación contra QASPER y la observabilidad llegan en los sprints siguientes — ver [Roadmap](#roadmap).
+**Estado actual: Sprints 1 y 2 completos, Sprint 3 en curso.** Pipeline de RAG funcionando de extremo a extremo — ingesta de un PDF, chunking, embeddings, indexado en una base vectorial y preguntas en lenguaje natural con respuesta basada únicamente en el contenido del paper, citando la página de cada fuente usada. Sobre ese pipeline, el Sprint 2 añade tres agentes orquestados con LangGraph (Extractor, Rigor y Resumen) detrás de `--analyze`: extraen los datos del paper campo a campo, los evalúan contra un subconjunto del *ML Reproducibility Checklist* y producen un informe con las páginas citadas. El Sprint 3 añade la infraestructura de evaluación: un dataset dorado anotado a mano, un runner que puntúa el sistema contra él, una evaluación de solo recuperación que no gasta LLM, y QASPER convertido para medir con cientos de papers en vez de uno. El Comparador, el Verificador y la observabilidad llegan después — ver [Roadmap](#roadmap).
 
 ---
 
@@ -67,6 +67,14 @@ leia/
 │   │   └── orchestrator.py   # build_graph() / run() con LangGraph
 │   ├── config.py              # GROQ_API_KEY, GROQ_MODEL, etc. — única fuente de verdad
 │   └── ingest_cli.py           # CLI: --pdf, --ask, --analyze
+├── evals/                       # Sprint 3 — la vara de medir
+│   ├── dataset.py            # Carga y valida los datasets dorados
+│   ├── runner.py             # Puntúa el sistema contra ellos (usa LLM)
+│   ├── retrieval.py          # Solo recuperación: sin LLM, gratis, determinista
+│   ├── qasper.py             # Conversor de QASPER (Allen AI)
+│   ├── cli.py / qasper_cli.py
+│   ├── golden/               # Casos anotados + los generados desde QASPER
+│   └── results/              # Informes de cada ejecución, para comparar
 ├── test/                        # pytest — todos offline (FakeEmbedder, FakeLLM, FakeStore)
 ├── requirements.txt
 ├── pytest.ini
@@ -111,6 +119,20 @@ python -m src.ingest_cli --analyze --paper-id mi-paper
 python -m src.ingest_cli
 ```
 
+### Evaluación
+
+```bash
+# Evalúa el sistema contra los datasets dorados (gasta cuota de LLM)
+python -m evals.cli --top-k 5
+
+# Genera e ingesta un subconjunto de QASPER (no gasta LLM)
+python -m evals.qasper_cli --source qasper-dev-v0.3.json --papers 50
+```
+
+La evaluación de solo recuperación (`evals/retrieval.py`) mide si el buscador
+trae las páginas correctas sin llamar al LLM: es gratis y determinista, así que
+permite barrer `top_k`, tamaño de chunk o modelo de embeddings sin gastar cuota.
+
 ## Tests
 
 ```bash
@@ -137,14 +159,16 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 - **`GroqClient` falla rápido si falta la API key**, en el constructor, no en la primera llamada real a la API — evita que el error aparezca minutos después de arrancar el programa, en mitad de un flujo más largo.
 - **`reasoning_effort` se configura junto al modelo, no se fija en el código**: los modelos con razonamiento gastan presupuesto de salida en bloques `<think>` que, en este pipeline, acaban guardados como si fueran contenido del paper; los que no razonan devuelven `400` si el parámetro les llega siquiera. No hay un valor por defecto bueno para los dos, así que vive en `GROQ_REASONING_EFFORT` (`config.py`), emparejado con `GROQ_MODEL`: vacío no manda el parámetro, `none` sí. Los dos extremos rotos aparecieron ejecutando el proyecto de verdad, uno en cada sprint; están documentados en [`ESTADO_PROYECTO_LEIA.md`](ESTADO_PROYECTO_LEIA.md) (secciones 2.4 y 3.5).
 - **El prompt de sistema de `qa.py` prohíbe explícitamente responder fuera del contexto recuperado**, y devuelve `NO_CONTEXT_MESSAGE` sin llamar al LLM cuando no hay ningún chunk relevante — evita una llamada cara que se sabe de antemano que no puede responder bien. Es la primera capa de fiabilidad del proyecto; el Agente Verificador del Sprint 3 añadirá una segunda capa (comprobación explícita de que cada frase de una respuesta está respaldada por el texto fuente).
+- **La bibliografía se etiqueta, no se borra**: el `Chunker` marca cada fragmento como `body` o `references`, y las búsquedas excluyen las referencias por defecto. Medido, ocupaban el 30% de los fragmentos recuperados y ninguna pregunta sobre el contenido se responde con la lista de referencias; filtrarlas subió el acierto de página del 69% al 77%. Se pueden consultar igualmente con `include_references=True`, que es lo que hace falta para preguntar de dónde sale un dato.
 - **Las fuentes devueltas al usuario salen siempre de los chunks recuperados, nunca de lo que "dice" el LLM que citó** — así el usuario puede verificar independientemente de si el modelo referenció bien sus propias fuentes.
 
 ## Limitaciones conocidas (Sprints 1-2)
 
 - Sin Comparador ni Verificador todavía — llegan en los Sprints 3-4 (ver [Roadmap](#roadmap)).
-- Sin evaluación automatizada todavía (Sprint 3, contra un subconjunto de QASPER). Es la limitación que más pesa: verificando `--analyze` contra un paper real se vio que la calidad de recuperación, que nada mide todavía, es lo que más fallos oculta.
+- La evaluación existe pero está a medias: hay línea base y experimentos, falta la puntuación semántica con Ragas y el Verificador. Hoy las respuestas se puntúan por página y por palabras clave, lo que detecta una respuesta errónea pero no verifica que sea completa.
 - **La calidad del informe depende de la recuperación**: con `top_k=5`, en un paper de 11 páginas el RAG puede no traer la sección de método y el checklist lo marca como no reportado. El dato citado nunca es inventado (la página sale siempre del chunk real), pero una ausencia puede ser del recuperador y no del paper.
 - **El Agente Rigor decide `CUMPLE` vs `PARCIAL` por longitud de la respuesta**, una heurística sin validar más allá del primer paper real. La solución estable es salida estructurada validada (Sprint 5).
+- **La cuota gratuita de Groq son 200.000 tokens/día y cada evaluación completa consume ~1/6.** Condiciona cuántos experimentos caben en un día y cómo se montará el CI.
 - `--analyze` cuesta 9 consultas al RAG y 9 llamadas al LLM por paper — una por campo. Agrupar campos en menos llamadas está pendiente de valorar.
 - `SimplePDFParser` no detecta secciones reales, solo páginas — un `GrobidParser` con estructura real es una posible mejora futura, no implementada en este sprint.
 - PDFs escaneados sin texto extraíble no están soportados; haría falta añadir OCR.
@@ -156,7 +180,7 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 |---|---|---|
 | 1 | Pipeline RAG de extremo a extremo | Completo |
 | 2 | Agentes Extractor, Rigor y Resumen con LangGraph | Completo |
-| 3 | Agente Verificador, evals con QASPER + Ragas en CI | No iniciado |
+| 3 | Agente Verificador, evals con QASPER + Ragas en CI | **En curso** |
 | 4 | Agente Comparador multi-paper, Langfuse, coste por request | No iniciado |
 | 5 | Guardrails (Pydantic, prompt injection), FastAPI, Docker, despliegue | No iniciado |
 | 6 | Fine-tuning con LoRA (opcional) | No iniciado |

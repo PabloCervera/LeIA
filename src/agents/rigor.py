@@ -15,11 +15,22 @@ if TYPE_CHECKING:
     from src.agents.state import GraphState
 
 # Longitud mínima para considerar una respuesta "completa" y no "vaga".
-# TODO: valor elegido a ojo, sin validar contra casos reales todavía.
+# Validado contra un paper real y encontrado insuficiente: mide longitud, no
+# contenido, así que una negativa larga del modelo puntuaba como respuesta
+# buena. El parche vive en is_refusal() de rag/qa.py, que descarta esas
+# negativas antes de llegar aquí.
+# TODO: el arreglo de fondo es salida estructurada validada (Sprint 5), donde
+# "no disponible" sea un valor del esquema y no prosa que haya que adivinar.
 _MIN_SUBSTANTIAL_LENGTH = 40
 
 
 class ChecklistStatus(Enum):
+    """Veredicto de un ítem del checklist.
+
+    `NO_APLICA` y `NO_CUMPLE` son distintos a propósito: un paper teórico no
+    incumple por no reportar GPUs, simplemente no le aplica.
+    """
+
     CUMPLE = "cumple"
     PARCIAL = "parcial"
     NO_CUMPLE = "no_cumple"
@@ -28,6 +39,8 @@ class ChecklistStatus(Enum):
 
 @dataclass
 class ChecklistItemEvaluation:
+    """Veredicto de un ítem concreto, con lo que lo justifica."""
+
     item: str  # nombre del campo evaluado, p. ej. "dataset"
     status: ChecklistStatus
     justification: str
@@ -36,6 +49,8 @@ class ChecklistItemEvaluation:
 
 @dataclass
 class EvaluationResult:
+    """El checklist entero ya evaluado para un paper."""
+
     paper_id: str
     items: list[ChecklistItemEvaluation]
 
@@ -52,6 +67,13 @@ def _evaluate_single(
     *,
     applicable: bool,
 ) -> ChecklistItemEvaluation:
+    """Evalúa un campo único del checklist.
+
+    Si no aplica, `NO_APLICA`; si falta, `NO_CUMPLE`; si es muy corto se
+    considera vago y sale `PARCIAL`. Ese umbral de longitud es una heurística
+    frágil: mide cuánto se ha escrito, no si responde -- ver `is_refusal` en
+    `rag/qa.py`, que filtra antes las negativas que lo engañaban.
+    """
     if not applicable:
         return ChecklistItemEvaluation(
             item=field_name, status=ChecklistStatus.NO_APLICA,

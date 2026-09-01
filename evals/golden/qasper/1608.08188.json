@@ -1,0 +1,21 @@
+{
+  "paper": {
+    "paper_id": "qasper-1608.08188",
+    "title": "Visual Question: Predicting If a Crowd Will Agree on the Answer",
+    "source_pdf": "arXiv:1608.08188",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "ecd5770cf8cb12cb34285e26ab834301c17c53e1",
+      "question": "What is the model architecture used?",
+      "should_answer": true,
+      "expected_pages": [
+        5
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "LSTM to encode the question, VGG16 to extract visual features. The outputs of LSTM and VGG16 are multiplied element-wise and sent to a softmax layer."
+    }
+  ]
+}

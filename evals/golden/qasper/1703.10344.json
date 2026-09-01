@@ -1,0 +1,68 @@
+{
+  "paper": {
+    "paper_id": "qasper-1703.10344",
+    "title": "Automated News Suggestions for Populating Wikipedia Entity Pages",
+    "source_pdf": "arXiv:1703.10344",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "77c34f1033702278f7f044806c1eba0c6ecb8b04",
+      "question": "Do they report results only on English data?",
+      "should_answer": true,
+      "expected_pages": [
+        1,
+        9
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Yes"
+    },
+    {
+      "id": "2ee715c7c6289669f11a79743a6b2b696073805d",
+      "question": "What baseline model is used?",
+      "should_answer": true,
+      "expected_pages": [
+        6,
+        12
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "For Article-Entity placement, they consider two baselines: the first one using only salience-based features, and the second baseline checks if the entity appears in the title of the article. \n\nFor Article-Section Placement, they consider two baselines: the first picks the section with the highest lexical similarity to the article, and the second one picks the most frequent section."
+    },
+    {
+      "id": "cc850bc8245a7ae790e1f59014371d4f35cd46d7",
+      "question": "How do they determine the exact section to use the input article?",
+      "should_answer": true,
+      "expected_pages": [
+        7,
+        9
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "They use a multi-class classifier to determine the section it should be cited"
+    },
+    {
+      "id": "984fc3e726848f8f13dfe72b89e3770d00c3a1af",
+      "question": "What features are used to represent the novelty of news articles to entity pages?",
+      "should_answer": true,
+      "expected_pages": [
+        6
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "KL-divergences of language models for the news article and the already added news references"
+    },
+    {
+      "id": "fb1227b3681c69f60eb0539e16c5a8cd784177a7",
+      "question": "What features are used to represent the salience and relative authority of entities?",
+      "should_answer": true,
+      "expected_pages": [
+        6
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Salience features positional features, occurrence frequency and the internal POS structure of the entity and the sentence it occurs in.\nThe relative authority of entity features:   comparative relevance of the news article to the different entities occurring in it."
+    }
+  ]
+}

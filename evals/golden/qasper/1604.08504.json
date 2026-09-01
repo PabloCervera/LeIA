@@ -1,0 +1,45 @@
+{
+  "paper": {
+    "paper_id": "qasper-1604.08504",
+    "title": "Detecting\"Smart\"Spammers On Social Network: A Topic Model Approach",
+    "source_pdf": "arXiv:1604.08504",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "dac087e1328e65ca08f66d8b5307d6624bf3943f",
+      "question": "LDA is an unsupervised method; is this paper introducing an unsupervised approach to spam detection?",
+      "should_answer": true,
+      "expected_pages": [
+        8
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "No"
+    },
+    {
+      "id": "a1645d0ba50e4c29f0feb806521093e7b1459081",
+      "question": "What is the benchmark dataset and is its quality high?",
+      "should_answer": true,
+      "expected_pages": [
+        6,
+        9
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Social Honeypot dataset (public) and Weibo dataset (self-collected); yes"
+    },
+    {
+      "id": "3cd185b7adc835e1c4449eff81222f5fc15c8500",
+      "question": "How do they detect spammers?",
+      "should_answer": true,
+      "expected_pages": [
+        5,
+        8
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Extract features from the LDA model and use them in a binary classification task"
+    }
+  ]
+}

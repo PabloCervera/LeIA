@@ -1,0 +1,30 @@
+{
+  "paper": {
+    "paper_id": "qasper-1705.04153",
+    "title": "Dynamic Compositional Neural Networks over Tree Structure",
+    "source_pdf": "arXiv:1705.04153",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "ef396a34436072cb3c40b0c9bc9179fee4a168ae",
+      "question": "What tasks do they experiment with?",
+      "should_answer": true,
+      "expected_pages": [
+        1
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "text classification and text semantic matching"
+    },
+    {
+      "id": "04bde1d2b445f971e97bb46ade2d0290981c7a32",
+      "question": "What is the meta knowledge specifically?",
+      "should_answer": false,
+      "expected_pages": [],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Los anotadores de QASPER marcaron esta pregunta como no contestable con el contenido del paper."
+    }
+  ]
+}

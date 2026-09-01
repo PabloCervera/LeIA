@@ -1,0 +1,43 @@
+{
+  "paper": {
+    "paper_id": "qasper-1610.00956",
+    "title": "Embracing data abundance: BookTest Dataset for Reading Comprehension",
+    "source_pdf": "arXiv:1610.00956",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "09c86ef78e567033b725fc56b85c5d2602c1a7c3",
+      "question": "How does their ensemble method work?",
+      "should_answer": true,
+      "expected_pages": [
+        14
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "simply averaging the predictions from the constituent single models"
+    },
+    {
+      "id": "d67c01d9b689c052045f3de1b0918bab18c3f174",
+      "question": "How large are the improvements of the Attention-Sum Reader model when using the BookTest dataset?",
+      "should_answer": true,
+      "expected_pages": [
+        10
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "INLINEFORM2 "
+    },
+    {
+      "id": "e5bc73974c79d96eee2b688e578a9de1d0eb38fd",
+      "question": "How do they show there is space for further improvement?",
+      "should_answer": true,
+      "expected_pages": [
+        12
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": " by testing humans on a random subset of 50 named entity and 50 common noun validation questions that the psr ensemble could not answer correctly"
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "paper": {
+    "paper_id": "qasper-1610.07809",
+    "title": "How Document Pre-processing affects Keyphrase Extraction Performance",
+    "source_pdf": "arXiv:1610.07809",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "06eb9f2320451df83e27362c22eb02f4a426a018",
+      "question": "what levels of document preprocessing are looked at?",
+      "should_answer": true,
+      "expected_pages": [
+        1,
+        2
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "raw text; text cleaning through document logical structure detection; removal of keyphrase sparse sections of the document"
+    },
+    {
+      "id": "e54257585cc75564341eb02bdc63ff8111992f82",
+      "question": "what keyphrase extraction models were reassessed?",
+      "should_answer": true,
+      "expected_pages": [
+        2
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Answer with content missing: (LVL1, LVL2, LVL3) \n- Stanford CoreNLP\n- Optical Character Recognition (OCR) system, ParsCIT \n- further abridge the input text from level 2 preprocessed documents to the following: title, headers, abstract, introduction, related work, background and conclusion."
+    },
+    {
+      "id": "2a3e36c220e7b47c1b652511a4fdd7238a74a68f",
+      "question": "how many articles are in the dataset?",
+      "should_answer": true,
+      "expected_pages": [
+        2
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "244"
+    }
+  ]
+}

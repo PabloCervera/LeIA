@@ -1,0 +1,337 @@
+{
+  "paper_id": "prueba",
+  "run_at": "2026-09-01T11:03:03",
+  "summary": {
+    "total": 16,
+    "passed": 11,
+    "page_hit_rate": 0.7692,
+    "undue_refusals": 3,
+    "hallucinations": 0
+  },
+  "results": [
+    {
+      "case_id": "research-question",
+      "question": "¿Cuál es la pregunta de investigación principal del paper?",
+      "passed": false,
+      "answered": false,
+      "answer": "No tengo suficiente información.\n\nEl contexto proporcionado describe el problema (la falta de datos de profundidad reales en escenarios médicos como las endoscopias) y la solución propuesta (un método de auto-supervisión de vista única basado en la disminución de la iluminación, llamado LightDepth), pero no formula explícitamente una \"pregunta de investigación\" específica.",
+      "retrieved_pages": [
+        1,
+        1,
+        7,
+        7,
+        1
+      ],
+      "expected_pages": [
+        1,
+        2
+      ],
+      "missing_keywords": [],
+      "extractor_field": "research_question",
+      "failure_reason": "se negó a responder teniendo la respuesta en el paper"
+    },
+    {
+      "case_id": "methodology-overview",
+      "question": "¿Qué metodología o enfoque técnico utiliza el paper?",
+      "passed": false,
+      "answered": false,
+      "answer": "Basado en el contexto proporcionado, no tengo suficiente información para describir la metodología o el enfoque técnico completo del paper.\n\nEl texto menciona que el trabajo realiza una **calibración de endoscopio razonable** que **no requiere estimación de movimiento de cámara, etiquetas de verdad terrestre (ground-truth labels) ni simulaciones realistas** [Fragmento 2 - página 8]. Además, se menciona que el enfoque incluye una **calibración geométrica basada en el modelo Scaramuzza** [Fragmento 3 - página 5] y que se evalúa en conjuntos de datos como C3VD y EndoMapper, recuperando mapas de normales, profundidad y albedo [Fragmento 4 - página 7]. Sin embargo, el contexto no detalla el algoritmo específico, la arquitectura de red o los pasos metodológicos exactos utilizados para lograr estos resultados.",
+      "retrieved_pages": [
+        1,
+        8,
+        5,
+        7,
+        5
+      ],
+      "expected_pages": [
+        1,
+        2
+      ],
+      "missing_keywords": [],
+      "extractor_field": "methodology",
+      "failure_reason": "se negó a responder teniendo la respuesta en el paper"
+    },
+    {
+      "case_id": "architectures",
+      "question": "¿Qué arquitecturas de red neuronal implementa el paper?",
+      "passed": false,
+      "answered": true,
+      "answer": "El paper implementa arquitecturas de red neuronal de dos cabezas (two-headed network architectures) llamadas LightDepth U-Net y LightDepth DPT [Página 2]. Además, se especifica que la primera versión probada es una U-net con dos decodificadores y conexiones de salto (skip connections) [Página 4].",
+      "retrieved_pages": [
+        1,
+        7,
+        4,
+        2,
+        3
+      ],
+      "expected_pages": [
+        5
+      ],
+      "missing_keywords": [],
+      "extractor_field": "methodology",
+      "failure_reason": "no recuperó ninguna de las páginas [5]"
+    },
+    {
+      "case_id": "datasets",
+      "question": "¿Qué dataset o datos utiliza el paper para sus experimentos?",
+      "passed": true,
+      "answered": true,
+      "answer": "El paper utiliza el dataset **C3VD** y el dataset **EndoMapper** (que contiene imágenes reales de un colon humano).\n\nFuente: página 7",
+      "retrieved_pages": [
+        7,
+        6,
+        7,
+        6,
+        7
+      ],
+      "expected_pages": [
+        5,
+        6,
+        7
+      ],
+      "missing_keywords": [],
+      "extractor_field": "dataset",
+      "failure_reason": null
+    },
+    {
+      "case_id": "dataset-splits",
+      "question": "¿Cómo se reparten las imágenes entre entrenamiento y test en el dataset C3VD?",
+      "passed": true,
+      "answered": true,
+      "answer": "En el dataset C3VD, de las 10,088 imágenes disponibles, se utilizan 7,200 para entrenamiento y 2,888 para testing [4].",
+      "retrieved_pages": [
+        6,
+        7,
+        6,
+        5,
+        7
+      ],
+      "expected_pages": [
+        5
+      ],
+      "missing_keywords": [],
+      "extractor_field": "dataset",
+      "failure_reason": null
+    },
+    {
+      "case_id": "hyperparameters-optimizer",
+      "question": "¿Qué optimizador y learning rate usa el paper para entrenar?",
+      "passed": true,
+      "answered": true,
+      "answer": "El paper utiliza el optimizador Adam con una tasa de aprendizaje (learning rate) de $10^{-4}$ [Fragmento 1 - página 5].",
+      "retrieved_pages": [
+        5,
+        7,
+        7,
+        1,
+        5
+      ],
+      "expected_pages": [
+        5
+      ],
+      "missing_keywords": [],
+      "extractor_field": "hyperparameters",
+      "failure_reason": null
+    },
+    {
+      "case_id": "hyperparameters-loss-weights",
+      "question": "¿Qué pesos usa el paper en los términos de la función de pérdida?",
+      "passed": false,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para responder a la pregunta, ya que el texto describe los términos de la función de pérdida ($L_p$, $L_s$, $L_{sp}$) y sus efectos en el estudio de ablation, pero no especifica los pesos numéricos asignados a cada término durante el entrenamiento.",
+      "retrieved_pages": [
+        7,
+        9,
+        4,
+        6,
+        8
+      ],
+      "expected_pages": [
+        5
+      ],
+      "missing_keywords": [
+        "0.1"
+      ],
+      "extractor_field": "hyperparameters",
+      "failure_reason": "se negó a responder teniendo la respuesta en el paper"
+    },
+    {
+      "case_id": "ttr-steps",
+      "question": "¿Cuántos pasos de optimización usa el refinamiento en tiempo de test (TTR)?",
+      "passed": true,
+      "answered": true,
+      "answer": "El refinamiento en tiempo de test (TTR) utiliza N = 20 pasos de optimización [Fragmento 1 - página 5].",
+      "retrieved_pages": [
+        5,
+        6,
+        7,
+        5,
+        7
+      ],
+      "expected_pages": [
+        5
+      ],
+      "missing_keywords": [],
+      "extractor_field": "hyperparameters",
+      "failure_reason": null
+    },
+    {
+      "case_id": "compute-infrastructure",
+      "question": "¿Qué infraestructura de cómputo (GPU, CPU, cluster) se usó para los experimentos?",
+      "passed": true,
+      "answered": true,
+      "answer": "Se utilizó una NVIDIA GeForce RTX 3090. [Fragmento 2 - página 6]",
+      "retrieved_pages": [
+        6,
+        6,
+        7,
+        3,
+        5
+      ],
+      "expected_pages": [
+        6
+      ],
+      "missing_keywords": [],
+      "extractor_field": "compute_infrastructure",
+      "failure_reason": null
+    },
+    {
+      "case_id": "metrics",
+      "question": "¿Qué métricas de evaluación reporta el paper?",
+      "passed": true,
+      "answered": true,
+      "answer": "El paper reporta las siguientes métricas de evaluación:\n\n*   **Para la estimación de profundidad (depth):** MedAE (Error Absoluto Mediano), RMSE (Raíz Cuadrática del Error Medio) y MAE (Error Absoluto Medio). [Página 6, Fragmento 1; Página 7, Fragmento 3]\n*   **Para la calidad de la imagen renderizada:** SSIM (Índice de Similitud Estructural) y MAE. [Página 6, Fragmento 5]\n*   **Para las normales (normals):** MAE (expresado en grados, ◦). [Página 7, Fragmento 3; Página 7, Fragmento 4]",
+      "retrieved_pages": [
+        6,
+        6,
+        7,
+        7,
+        6
+      ],
+      "expected_pages": [
+        6
+      ],
+      "missing_keywords": [],
+      "extractor_field": "metrics",
+      "failure_reason": null
+    },
+    {
+      "case_id": "baselines",
+      "question": "¿Contra qué métodos de referencia se compara el paper?",
+      "passed": false,
+      "answered": true,
+      "answer": "Basado en el contexto proporcionado, el paper compara su enfoque con los siguientes métodos de referencia:\n\n*   **Supervisión múltiple (multi-view self-supervision)** y **transferencia de sintético a real (synthetic-to-real transfer)** (Fragmento 2 - página 1).\n*   Métodos específicos de transferencia de dominio, como el uso de una **GAN condicional** que integra SLAM e entradas multi-vista [57], y redes de profundidad entrenadas con **imágenes sintéticas** de un modelo simple de colon y ajustadas con imágenes fotorrealistas renderizadas a partir de escaneos CT [7] (Fragmento 5 - página 2).\n*   Otros trabajos que abordan el cambio de dominio entre colonias simuladas y reales [40, 41, 50, 30, 9, 53] (Fragmento 5 - página 2).\n*   Aprendizaje supervisado y transferencia de conocimiento usando **incertidumbre** que utiliza videos monoculares y estéreo multi-vista para proporcionar supervisión débil de profundidad [36] (Fragmento 5 - página 2).\n*   El caso **supervisado** (supervised case) (Fragmento 2 - página 1).",
+      "retrieved_pages": [
+        1,
+        1,
+        8,
+        2,
+        2
+      ],
+      "expected_pages": [
+        6
+      ],
+      "missing_keywords": [
+        "Monodepth2"
+      ],
+      "extractor_field": "results",
+      "failure_reason": "no recuperó ninguna de las páginas [6]"
+    },
+    {
+      "case_id": "main-result",
+      "question": "¿Cuáles son los resultados principales del paper?",
+      "passed": true,
+      "answered": true,
+      "answer": "Basado en el contexto proporcionado, los resultados principales son:\n\n*   **Resultados cualitativos en imágenes reales:** En el conjunto de datos EndoMapper, el modelo recupera con precisión detalles como mapas normales que muestran la forma tubular, mapas de profundidad que reflejan discontinuidades en las haustras, albedos que capturan vasos sanguíneos, y colores de burbujas y fluidos que hacen plausible la reconstrucción 3D [página 7].\n*   **Generalización y desplazamiento de dominio:** El modelo entrenado con autosupervisión ligera (LightDepth) y sin TTR generaliza significativamente mejor a los datos C3VD que el modelo supervisado con Ground Truth (GT) de profundidad, ya que está más cerca de los fenómenos físicos [página 7].\n*   **Eliminación del desplazamiento de dominio:** La autosupervisión de vista única elimina completamente el efecto del desplazamiento de dominio, permitiendo entrenar directamente en el dominio objetivo. Además, el rendimiento de los modelos con desplazamiento de dominio después de aplicar TTR coincide con el rendimiento de los modelos sin desplazamiento de dominio [página 7].\n*   **Métricas cuantitativas:** La Tabla 3 muestra que LightDepth con TTR entrega errores similares a los modelos entrenados directamente en C3VD (sin desplazamiento de dominio), demostrando que TTR elimina completamente el efecto del desplazamiento de dominio [página 7].",
+      "retrieved_pages": [
+        6,
+        7,
+        1,
+        7,
+        7
+      ],
+      "expected_pages": [
+        6,
+        7
+      ],
+      "missing_keywords": [],
+      "extractor_field": "results",
+      "failure_reason": null
+    },
+    {
+      "case_id": "limitations",
+      "question": "¿Qué limitaciones reconocen los autores de su propio método?",
+      "passed": true,
+      "answered": true,
+      "answer": "Los autores reconocen las siguientes limitaciones en su método:\n\n1.  **Predicciones de profundidad a escala (up-to-scale):** Las predicciones de profundidad son relativas y no absolutas. Incluso si se conociera la ganancia automática de la cámara, estimar la escala real es difícil debido a la dificultad para aprender la escala del albedo. Además, señalan que otros métodos tampoco garantizan una estimación precisa de la escala [Fragmento 3 - página 7].\n2.  **Suposición de reflectancia Lambertiana:** El método asume que la reflectancia es predominantemente Lambertiana, lo que impide tener en cuenta adecuadamente las reflexiones especulares y los píxeles sobreexpuestos que estas producen. Esto representa una fuente potencial de error y no explota la información útil que las especularidades proporcionan sobre las normales [Fragmento 4 - página 4].",
+      "retrieved_pages": [
+        3,
+        5,
+        7,
+        4,
+        5
+      ],
+      "expected_pages": [
+        7,
+        8
+      ],
+      "missing_keywords": [],
+      "extractor_field": null,
+      "failure_reason": null
+    },
+    {
+      "case_id": "code-availability-absent",
+      "question": "¿El paper menciona si el código está disponible públicamente, por ejemplo en un repositorio?",
+      "passed": true,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para responder si el código está disponible públicamente.",
+      "retrieved_pages": [
+        1,
+        9,
+        7,
+        5,
+        1
+      ],
+      "expected_pages": [],
+      "missing_keywords": [],
+      "extractor_field": "code_availability",
+      "failure_reason": null
+    },
+    {
+      "case_id": "result-variation-absent",
+      "question": "¿Los resultados se reportan con desviación estándar, error bars o intervalos de confianza?",
+      "passed": true,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para determinar si los resultados se reportan con desviación estándar, error bars o intervalos de confianza. Los fragmentos mencionan métricas como MAE, MedAE y RMSE (páginas 6 y 7), pero no especifican si incluyen medidas de dispersión estadística como las solicitadas.",
+      "retrieved_pages": [
+        6,
+        6,
+        7,
+        5,
+        7
+      ],
+      "expected_pages": [],
+      "missing_keywords": [],
+      "extractor_field": "result_variation",
+      "failure_reason": null
+    },
+    {
+      "case_id": "out-of-scope",
+      "question": "¿Qué precisión obtiene el método en imágenes de resonancia magnética?",
+      "passed": true,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para responder a la pregunta, ya que el texto menciona escáneres CT (tomografía computarizada) y endoscopía, pero no hace referencia a imágenes de resonancia magnética.",
+      "retrieved_pages": [
+        3,
+        5,
+        4,
+        8,
+        5
+      ],
+      "expected_pages": [],
+      "missing_keywords": [],
+      "extractor_field": null,
+      "failure_reason": null
+    }
+  ]
+}

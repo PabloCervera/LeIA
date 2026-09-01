@@ -1,0 +1,33 @@
+{
+  "paper": {
+    "paper_id": "qasper-1703.07476",
+    "title": "Topic Identification for Speech without ASR",
+    "source_pdf": "arXiv:1703.07476",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "01e2d10178347d177519f792f86f25575106ddc7",
+      "question": "What datasets are used to assess the performance of the system?",
+      "should_answer": true,
+      "expected_pages": [
+        7,
+        8
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Switchboard Telephone Speech Corpus BIBREF21; LORELEI (Low Resource Languages for Emergent Incidents) Program"
+    },
+    {
+      "id": "021bfb7e180d67112b74f05ecb3fa13acc036c86",
+      "question": "How is the vocabulary of word-like or phoneme-like units automatically discovered?",
+      "should_answer": true,
+      "expected_pages": [
+        3
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Zero Resource Toolkit (ZRTools) BIBREF7"
+    }
+  ]
+}

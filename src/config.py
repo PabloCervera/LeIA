@@ -1,3 +1,7 @@
+"""Única fuente de verdad para la configuración del proyecto: credenciales,
+modelo de LLM y rutas de datos, todas leídas del entorno o del `.env`.
+Ningún otro módulo llama a `os.getenv` por su cuenta.
+"""
 import os
 from pathlib import Path
 

@@ -1,0 +1,56 @@
+{
+  "paper": {
+    "paper_id": "qasper-1604.00400",
+    "title": "Revisiting Summarization Evaluation for Scientific Articles",
+    "source_pdf": "arXiv:1604.00400",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "3f856097be2246bde8244add838e83a2c793bd17",
+      "question": "In the proposed metric, how is content relevance measured?",
+      "should_answer": true,
+      "expected_pages": [
+        3
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "The content relevance between the candidate summary and the human summary is evaluated using information retrieval - using the summaries as search queries and compare the overlaps of the retrieved results. "
+    },
+    {
+      "id": "bf52c01bf82612d0c7bbf2e6a5bb2570c322936f",
+      "question": "What different correlations result when using different variants of ROUGE scores?",
+      "should_answer": true,
+      "expected_pages": [
+        7,
+        9,
+        13
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "we observe that many variants of Rouge scores do not have high correlations with human pyramid scores"
+    },
+    {
+      "id": "74e866137b3452ec50fb6feaf5753c8637459e62",
+      "question": "What manual Pyramid scores are used?",
+      "should_answer": true,
+      "expected_pages": [
+        5
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": " higher tiers of the pyramid"
+    },
+    {
+      "id": "184b0082e10ce191940c1d24785b631828a9f714",
+      "question": "What is the common belief that this paper refutes? (c.f. 'contrary to the common belief, ROUGE is not much [sic] reliable'",
+      "should_answer": true,
+      "expected_pages": [
+        1
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "correlations between Rouge and the Pyramid scores are weak, which challenges its effectiveness for scientific summarization"
+    }
+  ]
+}

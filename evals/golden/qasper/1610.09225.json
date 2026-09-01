@@ -1,0 +1,32 @@
+{
+  "paper": {
+    "paper_id": "qasper-1610.09225",
+    "title": "Sentiment Analysis of Twitter Data for Predicting Stock Market Movements",
+    "source_pdf": "arXiv:1610.09225",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "4c07c33dfaf4f3e6db55e377da6fa69825d0ba15",
+      "question": "What is the dimension of the embeddings?",
+      "should_answer": true,
+      "expected_pages": [
+        6
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "300"
+    },
+    {
+      "id": "b1ce129678e37070e69f01332f1a8587e18e06b0",
+      "question": "What dataset is used to train the model?",
+      "should_answer": true,
+      "expected_pages": [
+        3
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "2,50,000 tweets; Stock opening and closing prices of Microsoft from August 31st, 2015 to August 25th, 2016"
+    }
+  ]
+}

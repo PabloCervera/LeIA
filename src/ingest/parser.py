@@ -1,4 +1,7 @@
-
+"""Primer paso de la ingesta: convierte un PDF en un `Paper` con su texto
+página a página. Define el contrato `Parser` y su jerarquía de excepciones,
+para poder cambiar pypdf por GROBID sin tocar el resto del pipeline.
+"""
 
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -7,18 +10,30 @@ from pypdf import PdfReader
 
 @dataclass
 class Page:
+    """Una página del PDF con su texto ya extraído.
+
+    El número es 1-indexado, como lo ve el usuario al abrir el PDF: es el que
+    acaba citándose en las respuestas, así que tiene que coincidir.
+    """
 
     page_number: int
     text: str
 
 @dataclass
 class Paper:
+    """Un paper ya parseado, listo para trocear en chunks."""
+
     paper_id: str
     title: str
     page_list: list[Page] = field(default_factory=list)
 
     @property
     def full_text(self) -> str:
+        """Texto completo del paper, concatenando las páginas al vuelo.
+
+        Es una propiedad y no un campo a propósito: guardarlo aparte abriría
+        la puerta a que se desincronizase de `page_list`.
+        """
         return "\n\n".join(page.text for page in self.page_list)
 
 
@@ -74,6 +89,11 @@ class SimplePDFParser:
     MIN_TITLE_LENGTH = 5 
 
     def parse(self, pdf_path: Path, paper_id: str, title: str | None = None) -> Paper:
+        """Extrae el texto del PDF página a página, descartando las vacías.
+
+        Si no se pasa `title`, se adivina con una heurística sobre la primera
+        página. Ver el contrato `Parser.parse` para las excepciones.
+        """
         if not pdf_path.exists():
             raise FileNotFoundError(f"El fichero {pdf_path} no existe.")
             

@@ -1,3 +1,7 @@
+"""Tests de GroqClient con un doble de la clase Groq: ninguno abre una
+conexión ni gasta cuota. Cubren la resolución de configuración y que los
+errores de la API salgan como GroqAPIError y no como excepción de groq.
+"""
 import httpx
 import pytest
 from groq import APIError

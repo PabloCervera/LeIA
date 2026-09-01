@@ -1,0 +1,43 @@
+{
+  "paper": {
+    "paper_id": "qasper-1611.02988",
+    "title": "Distant supervision for emotion detection using Facebook reactions",
+    "source_pdf": "arXiv:1611.02988",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "fa30a938b58fc05131c3854f12efe376cbad887f",
+      "question": "What was their performance on emotion detection?",
+      "should_answer": true,
+      "expected_pages": [
+        12
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Answer with content missing: (Table 3) Best author's model B-M average micro f-score is 0.409, 0.459, 0.411 on Affective, Fairy Tales and ISEAR datasets respectively. "
+    },
+    {
+      "id": "f875337f2ecd686cd7789e111174d0f14972638d",
+      "question": "Which existing benchmarks did they compare to?",
+      "should_answer": true,
+      "expected_pages": [
+        3
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Affective Text; Fairy Tales; ISEAR"
+    },
+    {
+      "id": "de53af4eddbc30c808d90b8a11a29217d377569e",
+      "question": "Which Facebook pages did they look at?",
+      "should_answer": true,
+      "expected_pages": [
+        2
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "FoxNews, CNN, ESPN, New York Times, Time magazine, Huffington Post Weird News, The Guardian, Cartoon Network, Cooking Light, Home Cooking Adventure, Justin Bieber, Nickelodeon, Spongebob, Disney"
+    }
+  ]
+}

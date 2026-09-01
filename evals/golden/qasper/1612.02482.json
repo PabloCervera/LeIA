@@ -1,0 +1,30 @@
+{
+  "paper": {
+    "paper_id": "qasper-1612.02482",
+    "title": "Improving the Performance of Neural Machine Translation Involving Morphologically Rich Languages",
+    "source_pdf": "arXiv:1612.02482",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "44497509fdf5e87cff05cdcbe254fbd288d857ad",
+      "question": "By how much do they improve the efficacy of the attention mechanism?",
+      "should_answer": false,
+      "expected_pages": [],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Los anotadores de QASPER marcaron esta pregunta como no contestable con el contenido del paper."
+    },
+    {
+      "id": "0ee73909ac638903da4a0e5565c8571fc794ab96",
+      "question": "How were the human judgements assembled?",
+      "should_answer": true,
+      "expected_pages": [
+        11
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "50 human annotators ranked a random sample of 100 translations by Adequacy, Fluency and overall ranking on a 5-point scale."
+    }
+  ]
+}

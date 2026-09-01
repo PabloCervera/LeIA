@@ -1,0 +1,21 @@
+{
+  "paper": {
+    "paper_id": "qasper-1604.05372",
+    "title": "Clustering Comparable Corpora of Russian and Ukrainian Academic Texts: Word Embeddings and Semantic Fingerprints",
+    "source_pdf": "arXiv:1604.05372",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "aefa333b2cf0a4000cd40566149816f5b36135e7",
+      "question": "What evaluation metric do they use?",
+      "should_answer": true,
+      "expected_pages": [
+        4
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Accuracy"
+    }
+  ]
+}

@@ -1,3 +1,7 @@
+"""Punto de entrada por terminal: ingesta un PDF (`--pdf`), pregunta sobre un
+paper ya ingestado (`--ask`) o lanza el informe completo de agentes
+(`--analyze`). Todo fallo esperable sale como una línea, sin traceback.
+"""
 import argparse
 import sys
 from pathlib import Path
@@ -71,6 +75,11 @@ def analyze(paper_id: str, llm) -> None:
 
 
 def main() -> None:
+    """Parsea los argumentos y despacha al modo correspondiente.
+
+    Cada modo valida sus combinaciones obligatorias con `sys.exit(mensaje)`:
+    un error de uso no merece un traceback.
+    """
     parser = argparse.ArgumentParser(description="Ingesta y consulta de papers en LeIA")
     parser.add_argument("--pdf", type=Path, help="Ruta del PDF a ingestar")
     parser.add_argument("--paper-id", help="Identificador del paper; obligatorio con --pdf, --ask y --analyze")

@@ -1,0 +1,32 @@
+{
+  "paper": {
+    "paper_id": "qasper-1611.01576",
+    "title": "Quasi-Recurrent Neural Networks",
+    "source_pdf": "arXiv:1611.01576",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "2f901dab6b757e12763b23ae8b37ae2e517a2271",
+      "question": "What languages pairs are used in machine translation?",
+      "should_answer": true,
+      "expected_pages": [
+        7
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "German–English"
+    },
+    {
+      "id": "b591853e938984e6069d738371500ebdec50d256",
+      "question": "What sentiment classification dataset is used?",
+      "should_answer": true,
+      "expected_pages": [
+        5
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "the IMDb movie review dataset BIBREF17"
+    }
+  ]
+}

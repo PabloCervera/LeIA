@@ -1,3 +1,7 @@
+"""Cliente del LLM: única puerta de salida hacia la API de Groq. Traduce sus
+errores a una jerarquía propia para que el resto del proyecto no tenga que
+importar nada de la librería `groq`.
+"""
 from groq import APIError, Groq
 
 from src.config import GROQ_API_KEY, GROQ_MODEL, GROQ_REASONING_EFFORT
@@ -26,12 +30,19 @@ class GroqAPIError(GroqError):
 
 
 class GroqClient:
+    """Envoltorio mínimo sobre la API de chat de Groq."""
+
     def __init__(
         self,
         model: str | None = None,
         api_key: str | None = None,
         reasoning_effort: str | None = None,
     ):
+        """Resuelve la configuración y falla ya si no hay API key.
+
+        Fallar aquí y no en la primera llamada evita que el error salte en
+        mitad de un flujo largo, cuando ya se ha gastado tiempo de ingesta.
+        """
         resolved_model = model or GROQ_MODEL
         resolved_api_key = api_key or GROQ_API_KEY
 
@@ -47,6 +58,11 @@ class GroqClient:
         self._client = Groq(api_key=resolved_api_key)
 
     def chat(self, messages: list[dict], temperature: float = 0.0, reasoning_effort: str | None = None) -> str:
+        """Manda la conversación al modelo y devuelve el texto de la respuesta.
+
+        Devuelve `""` si el modelo no produce contenido. Cualquier fallo de la
+        API sube como `GroqAPIError`, nunca como excepción de la librería.
+        """
         kwargs = {
             "model": self.model,
             "messages": messages,

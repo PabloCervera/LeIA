@@ -1,0 +1,76 @@
+{
+  "paper": {
+    "paper_id": "qasper-1611.03599",
+    "title": "UTCNN: a Deep Learning Model of Stance Classificationon on Social Media Text",
+    "source_pdf": "arXiv:1611.03599",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "37a79be0148e1751ffb2daabe4c8ec6680036106",
+      "question": "What topic is covered in the Chinese Facebook data? ",
+      "should_answer": true,
+      "expected_pages": [
+        8
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "anti-nuclear-power"
+    },
+    {
+      "id": "518dae6f936882152c162058895db4eca815e649",
+      "question": "How many layers does the UTCNN model have?",
+      "should_answer": true,
+      "expected_pages": [
+        6
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "eight layers"
+    },
+    {
+      "id": "e44a6bf67ce3fde0c6608b150030e44d87eb25e3",
+      "question": "What topics are included in the debate data?",
+      "should_answer": true,
+      "expected_pages": [
+        8
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "abortion; gay rights; Obama; marijuana"
+    },
+    {
+      "id": "6a31db1aca57a818f36bba9002561724655372a7",
+      "question": "What is the size of the Chinese data?",
+      "should_answer": true,
+      "expected_pages": [
+        8
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "32,595 posts"
+    },
+    {
+      "id": "e330e162ec29722f5ec9f83853d129c9e0693d65",
+      "question": "Did they collected the two datasets?",
+      "should_answer": true,
+      "expected_pages": [
+        8
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "No"
+    },
+    {
+      "id": "d3093062aebff475b4deab90815004051e802aa6",
+      "question": "What are the baselines?",
+      "should_answer": true,
+      "expected_pages": [
+        10
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "SVM with unigram, bigram, and trigram features; SVM with average word embedding; SVM with average transformed word embeddings; CNN; ecurrent Convolutional Neural Networks; SVM and deep learning models with comment information"
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "paper": {
+    "paper_id": "qasper-1605.03481",
+    "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+    "source_pdf": "arXiv:1605.03481",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "b85fc420eb2f77f6f14f375cc1fcc5155eb5c0a8",
+      "question": "Does the paper clearly establish that the challenges listed here exist in this dataset and task?",
+      "should_answer": true,
+      "expected_pages": [
+        1
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Yes"
+    },
+    {
+      "id": "792f6d76d2befba2af07198584aac1b189583ae4",
+      "question": "Is this hashtag prediction task an established task, or something new?",
+      "should_answer": true,
+      "expected_pages": [
+        2
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "established task"
+    },
+    {
+      "id": "127d5ddfabec5c58832e5865cbd8ed0978c25a13",
+      "question": "What is the word-level baseline?",
+      "should_answer": true,
+      "expected_pages": [
+        4
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "a simple word-level encoder; The encoder is essentially the same as tweet2vec, with the input as words instead of characters."
+    },
+    {
+      "id": "b91671715ad4fad56c67c28ce6f29e180fe08595",
+      "question": "What other tasks do they test their method on?",
+      "should_answer": true,
+      "expected_pages": [
+        7
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "None"
+    },
+    {
+      "id": "a6d37b5975050da0b1959232ae756fc09e5f87e8",
+      "question": "what is the word level baseline they compare to?",
+      "should_answer": true,
+      "expected_pages": [
+        4
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "a simple word-level encoder; with the input as words instead of characters"
+    }
+  ]
+}

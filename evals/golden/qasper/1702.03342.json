@@ -1,0 +1,43 @@
+{
+  "paper": {
+    "paper_id": "qasper-1702.03342",
+    "title": "Learning Concept Embeddings for Efficient Bag-of-Concepts Densification",
+    "source_pdf": "arXiv:1702.03342",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "f4496316ddd35ee2f0ccc6475d73a66abf87b611",
+      "question": "What is the benchmark dataset?",
+      "should_answer": true,
+      "expected_pages": [
+        8
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "a benchmark dataset created by ceccarelli2013learning from the CoNLL 2003 data"
+    },
+    {
+      "id": "e8a32460fba149003566969f92ab5dd94a8754a4",
+      "question": "What are the two neural embedding models?",
+      "should_answer": true,
+      "expected_pages": [
+        1
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Our first model is the Concept Raw Context model (CRC) which utilizes concept mentions in a large scale KB to jointly learn embeddings of both words and concepts. Our second model is the Concept-Concept Context model (3C) which learns the embeddings of concepts from their conceptual contexts (i.e., contexts containing surrounding concepts only)"
+    },
+    {
+      "id": "2a6003a74d051d0ebbe62e8883533a5f5e55078b",
+      "question": "which neural embedding model works better?",
+      "should_answer": true,
+      "expected_pages": [
+        9
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "the CRX model"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # LeIA — Estado del proyecto
 
-> Documento de valoración: qué está construido y probado (Sprints 1 y 2, cerrados) y qué queda por delante (Sprints 3-6). Pensado para retomar el trabajo sin tener que releer todo el historial de la sesión.
+> Documento de valoración: qué está construido y probado (Sprints 1 y 2 cerrados, Sprint 3 en curso) y qué queda por delante. Pensado para retomar el trabajo sin tener que releer todo el historial de la sesión.
 >
 > Es también el único sitio donde vive la memoria del proyecto: decisiones de diseño, bugs reales con su causa raíz (secciones 2.4, 3.5 y 5) y roadmap (sección 4).
 
@@ -16,7 +16,9 @@ Pipeline de RAG académico funcionando de extremo a extremo: PDF → parsing →
 
 Cerrado en la última sesión: los dos supuestos sobre LangGraph confirmados contra la librería real (v1.2.11), `--analyze` verificado de extremo a extremo contra un paper real con la API de Groq de verdad, y **61 tests nuevos** (97 en total, todos offline y en verde). La verificación real destapó **7 bugs nuevos** — entre ellos uno que invertía la conclusión del informe — todos corregidos y documentados en la sección 3.5.
 
-**Sprints 3 a 6 — no iniciados**, solo diseñados a nivel de alcance en el roadmap original.
+**Sprint 3 — en curso.** Infraestructura de evaluación construida y funcionando: dataset dorado anotado a mano, runner con LLM, runner de solo recuperación (sin LLM) y QASPER convertido e ingestado. Hay **línea base medida** y dos experimentos cerrados con resultados. Falta Ragas, el Agente Verificador y el CI. Ver sección 4.
+
+**Sprints 4 a 6 — no iniciados**, solo diseñados a nivel de alcance en el roadmap original.
 
 ---
 
@@ -271,14 +273,98 @@ Decisión mantenida del Sprint 2: los tests se escribieron al final del sprint c
 
 ---
 
-## 4. Sprints 3 a 6 — no iniciados (alcance previsto)
+## 4. Sprint 3 — en curso
 
-### Sprint 3 — Evaluación y anti-alucinación
-- Agente Verificador (`src/agents/verifier.py`): contrasta cada afirmación del resumen final contra el texto fuente real, para detectar alucinaciones antes de que lleguen al usuario.
-- `evals/`: subconjunto de **QASPER** (Allen AI, benchmark público de QA sobre papers de NLP) como dataset dorado — en vez de inventar uno a mano.
-- Evaluación automatizada con **Ragas** (faithfulness, context precision/recall) integrada en CI: el pipeline falla si la fidelidad cae por debajo de un umbral.
-- Nota de contexto real: en las pruebas manuales del Sprint 1 ya apareció un caso candidato a documentar aquí — una fuente citada en una respuesta real resultó ser un fragmento de la lista de referencias bibliográficas del paper, no del cuerpo del texto. Buen primer caso de prueba para el Verificador.
+### 4.1 Estructura de ficheros
 
+```
+leia/
+├── evals/
+│   ├── dataset.py            # GoldenCase, GoldenDataset, carga y validación
+│   ├── runner.py             # Puntuación contra el RAG real (usa LLM)
+│   ├── cli.py                # python -m evals.cli
+│   ├── retrieval.py          # Evaluación de solo recuperación (sin LLM)
+│   ├── qasper.py             # Conversor de QASPER al formato dorado
+│   ├── qasper_cli.py         # python -m evals.qasper_cli — genera e ingesta
+│   ├── golden/
+│   │   ├── lightdepth.json   # 16 casos anotados a mano sobre prueba.pdf
+│   │   └── qasper/           # 50 datasets generados (uno por paper)
+│   └── results/              # Informes de cada ejecución, para comparar
+```
+
+**176 tests en verde**, todos offline.
+
+### 4.2 Decisiones cerradas
+
+- **Medir antes que arreglar.** El Verificador se pospone hasta tener línea base: sin una medida previa no hay forma de demostrar que aporta.
+- **Dataset dorado híbrido.** Se puntúa con lo determinista (`expected_pages`, `must_include`, `should_answer`) y además se escribe a mano `reference_answer`, que hoy no puntúa y será el ground truth de Ragas en el paso 4. Escribirlo mientras se lee el paper sale más barato que volver a abrirlo tres pasos después.
+- **Las anclas de `must_include` tienen que sobrevivir a dos idiomas.** El sistema responde en castellano y los papers están en inglés, así que solo valen nombres propios (`C3VD`, `Monodepth2`), siglas (`MAE`, `TTR`), números (`3090`, `0.1`) y términos idénticos en ambos idiomas (`albedo`, `Lambert`). Nada de prosa traducible.
+- **Casos negativos como mitad del valor.** Un dataset que solo comprueba respuestas correctas no mide alucinación, que es el fallo grave.
+- **`retrieval_only` para los casos generados.** Los de QASPER tienen la referencia en inglés y no se pueden puntuar por subcadenas: se miden por las páginas que recuperan, y su texto lo juzgará Ragas. La eval con LLM los salta explícitamente (`is_scorable_by_llm`), lo que además evita que una ejecución con QASPER cargado dispare 877 llamadas.
+- **En QASPER, cada sección hace de página.** El dataset no tiene páginas: viene por secciones y párrafos, y la evidencia anotada cae dentro de una sección concreta. Es la unidad citable más parecida a una página.
+- **Se descarta lo ambiguo al convertir**: preguntas donde los anotadores discrepan (75), evidencia que son solo tablas (53) y evidencia no localizable (10). Un caso ambiguo mide ruido, no calidad.
+- **La bibliografía se etiqueta, no se borra.** `Chunker` marca cada chunk como `body` o `references` — usando el campo `section` que existía desde el Sprint 1 y siempre valía `None`. `query()` la excluye por defecto y la admite con `include_references=True`, porque sí hace falta para preguntar de dónde sale un dato.
+
+### 4.3 Línea base y experimentos
+
+**Línea base end-to-end** (16 casos, API real), en `evals/results/prueba-B-sin-bibliografia.json`:
+
+| Métrica | Valor |
+|---|---|
+| Casos superados | 11/16 |
+| Aciertos de página | 77% sobre 13 positivos |
+| Negativas indebidas | 3 |
+| **Alucinaciones** | **0 sobre 3 negativos** |
+
+Las 0 alucinaciones son el mejor resultado del sprint: cuando el sistema no tiene la respuesta, lo dice. Ni siquiera picó con la trampa deliberada del `± 3 gray levels` de la página 3, que habla de calibración fotométrica y no de variación de resultados.
+
+**Experimento 1 — filtrar la bibliografía. Aplicado.** A/B sobre los mismos datos indexados, dos ejecuciones por condición con resultados idénticos:
+
+| | Con bibliografía | Sin bibliografía |
+|---|---|---|
+| Casos superados | 9/16 | **11/16** |
+| Aciertos de página | 69% | **77%** |
+| Negativas indebidas | 7 | **3** |
+
+El dato más sólido es el 69% → 77%, porque esa métrica no depende del LLM: solo del embedding y de Chroma, los dos deterministas. Motivación: se midió que **el 30% de los fragmentos recuperados salían de la bibliografía** (24 de 80), y que los 6 fallos la tenían entre lo recuperado. Era la anécdota del Sprint 1 — "una fuente citada resultó ser un fragmento de la lista de referencias" — convertida en número.
+
+**Experimento 2 — `top_k`. Validado pero NO aplicado.** El acierto de recuperación replica casi exacto entre el paper anotado a mano y 50 papers de QASPER:
+
+| top_k | LightDepth (13 casos, 1 paper) | QASPER (136 casos, 50 papers) |
+|---|---|---|
+| 3 | 69% | 63.2% |
+| 5 (actual) | 77% | 79.4% |
+| 8 | **85%** | **86.0%** |
+| 12 | 92% | 91.9% |
+
+Que dos datasets tan distintos den la misma curva es el mejor argumento de que la medida vale. **Pendiente**: validar `top_k=8` end-to-end sobre los 16 casos; se agotó la cuota diaria de Groq antes de poder hacerlo. Ojo al leerlo: subir `top_k` infla el acierto por fuerza bruta y empeora el rank medio (1.5 → 2.1 → 2.8 → 3.8), así que hay que mirar también casos superados y negativas indebidas.
+
+**Experimento 3 — embedder multilingüe. Descartado.** La hipótesis tenía fundamento: las preguntas van en castellano contra un corpus en inglés con `bge-small-en`, un encoder solo-inglés. Pero con consultas en inglés sobre QASPER, `bge-small-en` gana (89.3% frente a 83.9% de `multilingual-MiniLM` con `top_k=8`), y en LightDepth la ventaja del multilingüe eran 1-2 casos sobre 13, con los fallos **barajándose** en vez de reduciéndose. Cambiar costaría ~5 puntos en inglés a cambio de una mejora no demostrada.
+
+**Limitación reconocida**: QASPER pregunta en inglés, así que **no puede zanjar la duda original**, que era consultas en castellano contra papers en inglés. Solo dice cuánto costaría el cambio. Resolverlo pediría traducir las preguntas de QASPER al castellano.
+
+### 4.4 Bug nuevo encontrado (el 15)
+
+**`is_refusal` no reconocía la propia negativa determinista del sistema.**
+
+- **Qué pasó**: `NO_CONTEXT_MESSAGE` dice "no tengo suficiente **contexto**" y los marcadores buscaban "no tengo suficiente **información**". El runner de evals habría contado esa negativa como una respuesta válida, falseando la métrica.
+- **Cómo se detectó**: escribiendo un test que afirmaba que las dos formas de negativa del sistema deben reconocerse igual. Falló a la primera.
+- **Causa raíz**: las dos negativas nacieron en momentos y ficheros distintos y nadie las había puesto en la misma frase.
+- **Fix**: `is_refusal` movida de `agents/extractor.py` a `rag/qa.py`, que ya era dueño de `NO_CONTEXT_MESSAGE`, y comparación por igualdad con la constante además de por marcadores — así reescribir el mensaje no rompe la detección en silencio.
+
+Encaja en el patrón 1 de la sección 6: una abstracción que cubría el caso fácil y dejaba escapar el difícil.
+
+### 4.5 Lo pendiente, en orden
+
+1. **Validar `top_k=8` end-to-end** (bloqueado por cuota, ver 4.3).
+2. **Pasar los 60 negativos de QASPER** por la eval con LLM — medida de alucinación a escala, sin código nuevo (bloqueado por cuota).
+3. **Ragas** (paso 4): faithfulness y context precision/recall, usando los `reference_answer` ya escritos. Resuelve además la parte semántica que las anclas por subcadena no pueden cubrir.
+4. **Agente Verificador** (paso 5).
+5. **CI con GitHub Actions** (paso 6). Dato de diseño ya medido: la cuota gratuita de Groq son **200.000 tokens/día y cada eval completa consume ~1/6**, así que el CI tendrá que apoyarse en la eval de recuperación (gratis) y reservar la del LLM para menos ocasiones.
+
+---
+
+## 5. Sprints 4 a 6 — no iniciados (alcance previsto)
 ### Sprint 4 — Multi-paper y observabilidad
 - Agente Comparador (`src/agents/comparator.py`): tabla comparativa + detección de contradicciones entre 2-5 papers — RAG multi-hop, el salto de dificultad real frente al RAG de documento único que ya existe.
 - Observabilidad con **Langfuse** (self-host vía Docker) — tracing de cada llamada a agente/LLM.
@@ -298,11 +384,11 @@ Decisión mantenida del Sprint 2: los tests se escribieron al final del sprint c
 
 ---
 
-## 5. Patrones que se repiten en los 14 bugs
+## 6. Patrones que se repiten en los 15 bugs
 
-Los 14 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprint 1) y **3.5** (los 7 del Sprint 2). Lo que sigue es la lectura de conjunto, que solo aparece al tener las dos tandas juntas — es la parte con más valor de todo el historial de bugs:
+Los 15 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprint 1), **3.5** (los 7 del Sprint 2) y **4.4** (el del Sprint 3). Lo que sigue es la lectura de conjunto, que solo aparece al tener las dos tandas juntas — es la parte con más valor de todo el historial de bugs:
 
-1. **Una abstracción con una fuga es peor que ninguna.** Excepciones de `pypdf` escapando del contrato `Parser` (2.4 #2), errores de la API de Groq escapando del CLI (3.5 #2), y el fixture `configured_env` que aislaba solo parte de la configuración (3.5 #7). El mismo fallo tres veces, en tres capas distintas: la abstracción existía y cubría el caso fácil, dejando escapar el difícil. Quien la usa confía en una promesa que no se cumple.
+1. **Una abstracción con una fuga es peor que ninguna.** Excepciones de `pypdf` escapando del contrato `Parser` (2.4 #2), errores de la API de Groq escapando del CLI (3.5 #2), el fixture `configured_env` que aislaba solo parte de la configuración (3.5 #7) y `is_refusal` reconociendo una de las dos negativas del sistema pero no la otra (4.4). El mismo fallo cuatro veces, en cuatro capas distintas: la abstracción existía y cubría el caso fácil, dejando escapar el difícil. Quien la usa confía en una promesa que no se cumple.
 2. **El fallo silencioso con salida verosímil es el peor modo de fallo.** El `paper_id` inexistente (3.5 #1), la cadena de pensamiento guardada como dato del paper (3.5 #4) y el checklist invertido (3.5 #5): ninguno lanzó una excepción y los tres produjeron informes completos, bien formateados y equivocados. El crash lo ves; el informe falso te lo crees.
 3. **Las heurísticas hay que validarlas contra datos reales, no razonarlas.** El umbral de 40 caracteres de `rigor.py` estaba marcado en el propio código como "valor elegido a ojo, sin validar contra casos reales". Al validarlo contra el primer paper real falló — y falló en la peor dirección posible: presentando como fortalezas los campos donde el sistema no había extraído nada.
 4. **Lo externo caduca solo.** Un modelo retirado por el proveedor (3.5 #3) y un parámetro cuya corrección depende de qué modelo esté configurado (2.4 #6 y 3.5 #4). Nada de esto lo detecta un test offline; solo ejecutando de verdad. Es el argumento directo para las evals automatizadas del Sprint 3.
@@ -313,7 +399,7 @@ Los 14 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprin
 
 ---
 
-## 6. Metodología de trabajo seguida hasta ahora
+## 7. Metodología de trabajo seguida hasta ahora
 
 Cada módulo se ha construido con el mismo ciclo: explicación del concepto → el usuario escribe una primera versión → revisión detallada (a veces verificando con código ejecutado, no solo a ojo) → corrección de bugs reales encontrados → tests escritos por el usuario → revisión de los tests. Esto explica por qué el Sprint 1, aunque más lento que generar el código de golpe, ha producido un repositorio con bugs reales ya depurados y entendidos, no solo "código que compila".
 

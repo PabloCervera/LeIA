@@ -1,0 +1,21 @@
+{
+  "paper": {
+    "paper_id": "qasper-1608.01084",
+    "title": "To Swap or Not to Swap? Exploiting Dependency Word Pairs for Reordering in Statistical Machine Translation",
+    "source_pdf": "arXiv:1608.01084",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "1f07e837574519f2b696f3d6fa3230af0b931e5d",
+      "question": "Did they only experiment with one language pair?",
+      "should_answer": true,
+      "expected_pages": [
+        10
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Yes"
+    }
+  ]
+}

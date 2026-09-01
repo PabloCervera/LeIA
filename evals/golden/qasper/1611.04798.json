@@ -1,0 +1,41 @@
+{
+  "paper": {
+    "paper_id": "qasper-1611.04798",
+    "title": "Toward Multilingual Neural Machine Translation with Universal Encoder and Decoder",
+    "source_pdf": "arXiv:1611.04798",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "de0b650022ad8693465242ded169313419eed7d9",
+      "question": "Does their framework automatically optimize for hyperparameters?",
+      "should_answer": false,
+      "expected_pages": [],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Los anotadores de QASPER marcaron esta pregunta como no contestable con el contenido del paper."
+    },
+    {
+      "id": "897ba53ef44f658c128125edd26abf605060fb13",
+      "question": "Do they test their framework performance on commonly used language pairs, such as English-to-German?",
+      "should_answer": true,
+      "expected_pages": [
+        9
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Yes"
+    },
+    {
+      "id": "41ac23e32bf208b69414f4b687c4f324c6132464",
+      "question": "Which languages do they test on for the under-resourced scenario?",
+      "should_answer": true,
+      "expected_pages": [
+        8
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "English; German"
+    }
+  ]
+}

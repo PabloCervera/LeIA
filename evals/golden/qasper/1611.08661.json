@@ -1,0 +1,55 @@
+{
+  "paper": {
+    "paper_id": "qasper-1611.08661",
+    "title": "Knowledge Graph Representation with Jointly Structural and Textual Encoding",
+    "source_pdf": "arXiv:1611.08661",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "2e37e681942e28b5b05639baaff4cd5129adb5fb",
+      "question": "How large are the textual descriptions of entities?",
+      "should_answer": false,
+      "expected_pages": [],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Los anotadores de QASPER marcaron esta pregunta como no contestable con el contenido del paper."
+    },
+    {
+      "id": "b49598b05358117ab1471b8ebd0b042d2f04b2a4",
+      "question": "What neural models are used to encode the text?",
+      "should_answer": true,
+      "expected_pages": [
+        3,
+        4,
+        5,
+        6
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "NBOW, LSTM, attentive LSTM"
+    },
+    {
+      "id": "932b39fd6c47c6a880621a62e6a978491d881d60",
+      "question": "What baselines are used for comparison?",
+      "should_answer": true,
+      "expected_pages": [
+        11
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "TransE"
+    },
+    {
+      "id": "b36f867fcda5ad62c46d23513369337352aa01d2",
+      "question": "What datasets are used to evaluate this paper?",
+      "should_answer": true,
+      "expected_pages": [
+        10
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "WordNet BIBREF0; Freebase BIBREF1; WN18 (a subset of WordNet) BIBREF24 ; FB15K (a subset of Freebase) BIBREF2"
+    }
+  ]
+}

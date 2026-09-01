@@ -1,0 +1,32 @@
+{
+  "paper": {
+    "paper_id": "qasper-1603.09631",
+    "title": "Data Collection for Interactive Learning through the Dialog",
+    "source_pdf": "arXiv:1603.09631",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "question": "How was this data collected?",
+      "should_answer": true,
+      "expected_pages": [
+        5
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "CrowdFlower"
+    },
+    {
+      "id": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "question": "What is the average length of dialog?",
+      "should_answer": true,
+      "expected_pages": [
+        11
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "4.49 turns"
+    }
+  ]
+}

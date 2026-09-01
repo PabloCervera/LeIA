@@ -1,0 +1,65 @@
+{
+  "paper": {
+    "paper_id": "qasper-1704.04452",
+    "title": "Bringing Structure into Summaries: Crowdsourcing a Benchmark Corpus of Concept Maps",
+    "source_pdf": "arXiv:1704.04452",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "1522ccedbb1f668958f24cca070f640274bc2549",
+      "question": "What type of evaluation is proposed for this task?",
+      "should_answer": true,
+      "expected_pages": [
+        17
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Answer with content missing: (Evaluation Metrics section) Precision, Recall, F1-scores, Strict match, METEOR, ROUGE-2"
+    },
+    {
+      "id": "97466a37525536086ed5d6e5ed143df085682318",
+      "question": "What baseline system is proposed?",
+      "should_answer": true,
+      "expected_pages": [
+        17
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Answer with content missing: (Baseline Method section) We implemented a simple approach inspired by previous work on concept map generation and keyphrase extraction."
+    },
+    {
+      "id": "e9cfbfdf30e48cffdeca58d4ac6fdd66a8b27d7a",
+      "question": "How were crowd workers instructed to identify important elements in large document collections?",
+      "should_answer": true,
+      "expected_pages": [
+        5
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "provide only a description of the document cluster's topic along with the propositions"
+    },
+    {
+      "id": "d6191c4643201262a770947fc95a613f57bedb6b",
+      "question": "Which collections of web documents are included in the corpus?",
+      "should_answer": true,
+      "expected_pages": [
+        8
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "DIP corpus BIBREF37"
+    },
+    {
+      "id": "ffeb67a61ecd09542b1c53c3e4c3abd4da0496a8",
+      "question": "How do the authors define a concept map?",
+      "should_answer": true,
+      "expected_pages": [
+        1
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "concept map BIBREF5 , a labeled graph showing concepts as nodes and relationships between them as edges"
+    }
+  ]
+}

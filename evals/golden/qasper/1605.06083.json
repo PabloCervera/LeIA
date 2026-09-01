@@ -1,0 +1,54 @@
+{
+  "paper": {
+    "paper_id": "qasper-1605.06083",
+    "title": "Stereotyping and Bias in the Flickr30K Dataset",
+    "source_pdf": "arXiv:1605.06083",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "71e4ba4e87e6596aeca187127c0d088df6570c57",
+      "question": "What evaluations methods do they take?",
+      "should_answer": false,
+      "expected_pages": [],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Los anotadores de QASPER marcaron esta pregunta como no contestable con el contenido del paper."
+    },
+    {
+      "id": "7561a968470a8936d10e1ba722d2f38b5a9a4d38",
+      "question": "What is the size of the dataset?",
+      "should_answer": true,
+      "expected_pages": [
+        1
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "30,000"
+    },
+    {
+      "id": "6d4400f45bd97b812e946b8a682b018826e841f1",
+      "question": "Which methods are considered to find examples of biases and unwarranted inferences??",
+      "should_answer": true,
+      "expected_pages": [
+        6,
+        7
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "spot patterns by just looking at a collection of images; tag all descriptions with part-of-speech information; I applied Louvain clustering"
+    },
+    {
+      "id": "26c2e1eb12143d985e4fb50543cf0d1eb4395e67",
+      "question": "What biases are found in the dataset?",
+      "should_answer": true,
+      "expected_pages": [
+        3,
+        6
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Ethnic bias"
+    }
+  ]
+}

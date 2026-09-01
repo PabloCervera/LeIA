@@ -5,7 +5,7 @@ Agente Extractor: nodo de LangGraph que rellena state["extraction"].
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from src.rag.qa import Answer, answer_question
+from src.rag.qa import Answer, answer_question, is_refusal
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from src.agents.state import GraphState
@@ -23,6 +23,12 @@ class SourcedItem:
 
 @dataclass
 class ExtractionResult:
+    """Los datos que el Extractor consigue sacar del paper.
+
+    Los campos únicos son `None` cuando el paper no reporta ese dato, y las
+    listas quedan vacías: esa ausencia es justo lo que evalúa el Agente Rigor.
+    """
+
     paper_id: str
 
     research_question: SourcedItem | None
@@ -48,43 +54,6 @@ _QUESTIONS = {
     "compute_infrastructure": "¿Qué infraestructura de cómputo (GPU, CPU, cluster) se usó para los experimentos, si se menciona?",
 }
 
-# Marcadores de "esto el paper no lo dice". El SYSTEM_PROMPT de qa.py obliga
-# al modelo a declararlo cuando el contexto no basta, pero lo hace en prosa
-# libre: no hay todavía ninguna señal estructurada que distinguir.
-# TODO: la solución de verdad es salida estructurada validada (Sprint 5);
-# esto es un parche honesto mientras tanto.
-_NO_INFO_MARKERS = (
-    "no tengo suficiente informacion",
-    "no hay suficiente informacion",
-    "no dispongo de suficiente informacion",
-    "no se especifica",
-    "no se menciona",
-    "el contexto no",
-)
-
-# Solo se mira el arranque de la respuesta: una respuesta buena puede
-# mencionar de pasada que algo "no se menciona" ("usa C3VD, pero no se
-# menciona su tamaño") y esa sí es información que hay que conservar.
-_NO_INFO_PREFIX_LENGTH = 120
-
-_ACCENTS = str.maketrans("áéíóúü", "aeiouu")
-
-
-def _is_refusal(text: str) -> bool:
-    """True si la respuesta es, en el fondo, "el paper no lo dice".
-
-    Sin esto, una negativa larga cuenta como dato extraído: el Agente Rigor
-    solo mira la longitud del valor, así que un "no tengo suficiente
-    información en el contexto proporcionado para determinar..." (>40
-    caracteres) se marcaba CUMPLE. Encontrado verificando --analyze contra
-    un paper real: el informe daba como fortalezas justo los campos en los
-    que la extracción había fallado.
-    """
-    normalized = text.strip().lower().translate(_ACCENTS).lstrip("*# ")
-    prefix = normalized[:_NO_INFO_PREFIX_LENGTH]
-    return any(marker in prefix for marker in _NO_INFO_MARKERS)
-
-
 def _first_source(answer: Answer) -> SourcedItem | None:
     """Convierte una Answer de qa.py en un SourcedItem.
 
@@ -95,7 +64,7 @@ def _first_source(answer: Answer) -> SourcedItem | None:
     """
     if not answer.sources:
         return None
-    if _is_refusal(answer.answer):
+    if is_refusal(answer.answer):
         return None
     return SourcedItem(value=answer.answer, page=answer.sources[0].page)
 
@@ -142,6 +111,11 @@ def _extract_hyperparameters(paper_id: str, store, llm) -> list[SourcedItem]:
     return [item] if item else []
 
 def run_extractor(state: GraphState, vector_store, llm) -> dict:
+    """Primer nodo del grafo: lanza una consulta al RAG por cada campo.
+
+    Son 9 consultas, no una agregada, para que cada dato traiga su propia
+    página de origen. `vector_store`/`llm` llegan por `partial`, no por estado.
+    """
     paper_id = state["paper_id"]
 
     single_fields = _extract_single_fields(paper_id, vector_store, llm)

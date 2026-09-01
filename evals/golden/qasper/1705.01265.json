@@ -1,0 +1,56 @@
+{
+  "paper": {
+    "paper_id": "qasper-1705.01265",
+    "title": "On the effectiveness of feature set augmentation using clusters of word embeddings",
+    "source_pdf": "arXiv:1705.01265",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "92d1a6df3041667dc662376938bc65527a5a1c3c",
+      "question": "Do they report results only on English datasets?",
+      "should_answer": true,
+      "expected_pages": [
+        2
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Yes"
+    },
+    {
+      "id": "12159f04e0427fe33fa05af6ba8c950f1a5ce5ea",
+      "question": "Which hyperparameters were varied in the experiments on the four tasks?",
+      "should_answer": true,
+      "expected_pages": [
+        2,
+        4,
+        5
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "number of clusters, seed value in clustering, selection of word vectors, window size and dimension of embedding"
+    },
+    {
+      "id": "a4a1fcef760b133e9aa876ac28145ad98a609927",
+      "question": "Which other hyperparameters, other than number of clusters are typically evaluated in this type of research?",
+      "should_answer": true,
+      "expected_pages": [
+        1
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "selection of word vectors"
+    },
+    {
+      "id": "63bb2040fa107c5296351c2b5f0312336dad2863",
+      "question": "How were the cluster extracted? ",
+      "should_answer": true,
+      "expected_pages": [
+        2
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Word clusters are extracted using k-means on word embeddings"
+    }
+  ]
+}

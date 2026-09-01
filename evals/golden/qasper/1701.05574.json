@@ -1,0 +1,39 @@
+{
+  "paper": {
+    "paper_id": "qasper-1701.05574",
+    "title": "Harnessing Cognitive Features for Sarcasm Detection",
+    "source_pdf": "arXiv:1701.05574",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "bbb77f2d6685c9257763ca38afaaef29044b4018",
+      "question": "What is the best reported system?",
+      "should_answer": true,
+      "expected_pages": [
+        13
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Gaze Sarcasm using Multi Instance Logistic Regression."
+    },
+    {
+      "id": "22732cb9476e521452bf0538f3fdb94cf3867651",
+      "question": "What kind of stylistic features are obtained?",
+      "should_answer": false,
+      "expected_pages": [],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Los anotadores de QASPER marcaron esta pregunta como no contestable con el contenido del paper."
+    },
+    {
+      "id": "4e748cb2b5e74d905d9b24b53be6cfdf326e8054",
+      "question": "What traditional linguistics features did they use?",
+      "should_answer": false,
+      "expected_pages": [],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Los anotadores de QASPER marcaron esta pregunta como no contestable con el contenido del paper."
+    }
+  ]
+}

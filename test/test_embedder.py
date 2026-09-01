@@ -1,3 +1,8 @@
+"""Tests de los dos Embedder.
+
+El real se prueba con carga perezosa interceptando sys.modules, para no
+necesitar sentence-transformers instalado ni descargar ningún modelo.
+"""
 import sys
 import types
 

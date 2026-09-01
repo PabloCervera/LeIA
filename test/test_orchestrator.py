@@ -29,8 +29,22 @@ class FakeStore:
         self._chunks = chunks if chunks is not None else []
         self.query_calls: list[dict] = []
 
-    def query(self, question: str, top_k: int = 5, paper_id: str | None = None) -> list[RetrievedChunk]:
-        self.query_calls.append({"question": question, "top_k": top_k, "paper_id": paper_id})
+    def query(
+        self,
+        question: str,
+        top_k: int = 5,
+        paper_id: str | None = None,
+        include_references: bool = False,
+    ) -> list[RetrievedChunk]:
+        """Registra la llamada, incluido si se pidieron las referencias."""
+        self.query_calls.append(
+            {
+                "question": question,
+                "top_k": top_k,
+                "paper_id": paper_id,
+                "include_references": include_references,
+            }
+        )
         return self._chunks
 
 

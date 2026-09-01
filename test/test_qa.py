@@ -1,5 +1,11 @@
+"""Tests de answer_question con FakeStore y FakeLLM.
+
+Fijan lo que hace al RAG fiable: no llamar al LLM sin contexto y construir
+las fuentes desde los chunks recuperados, no desde lo que el modelo cite.
+"""
 from src.rag.qa import (
     NO_CONTEXT_MESSAGE,
+    is_refusal,
     SYSTEM_PROMPT,
     _snippet,
     answer_question,
@@ -18,8 +24,22 @@ class FakeStore:
         self._chunks = chunks if chunks is not None else []
         self.query_calls: list[dict] = []
 
-    def query(self, question: str, top_k: int = 5, paper_id: str | None = None) -> list[RetrievedChunk]:
-        self.query_calls.append({"question": question, "top_k": top_k, "paper_id": paper_id})
+    def query(
+        self,
+        question: str,
+        top_k: int = 5,
+        paper_id: str | None = None,
+        include_references: bool = False,
+    ) -> list[RetrievedChunk]:
+        """Registra la llamada, incluido si se pidieron las referencias."""
+        self.query_calls.append(
+            {
+                "question": question,
+                "top_k": top_k,
+                "paper_id": paper_id,
+                "include_references": include_references,
+            }
+        )
         return self._chunks
 
 
@@ -59,7 +79,14 @@ def test_answer_question_forwards_paper_id_and_top_k_to_the_store() -> None:
 
     answer_question("una pregunta", paper_id="paper-b", store=store, llm=FakeLLM(), top_k=3)
 
-    assert store.query_calls == [{"question": "una pregunta", "top_k": 3, "paper_id": "paper-b"}]
+    assert store.query_calls == [
+        {
+            "question": "una pregunta",
+            "top_k": 3,
+            "paper_id": "paper-b",
+            "include_references": False,
+        }
+    ]
 
 
 def test_answer_question_uses_top_k_5_by_default() -> None:
@@ -123,3 +150,61 @@ def test_snippet_truncates_without_cutting_words() -> None:
     assert snippet.endswith("…")
     assert len(snippet) <= 181
     assert all(word == "palabra" for word in snippet.rstrip("…").split())
+
+
+# --- is_refusal ---------------------------------------------------------------
+#
+# Las cadenas de esta seccion son literales de una ejecucion real de --analyze
+# sobre el paper LightDepth. Sin esta guarda, el Agente Rigor marcaba CUMPLE
+# tres campos en los que la extraccion habia fallado, solo porque la negativa
+# del modelo superaba su umbral de 40 caracteres.
+
+REAL_REFUSALS = [
+    "No tengo suficiente información en el contexto proporcionado para determinar cuál"
+    " es la pregunta de investigación principal del paper.",
+    "No tengo suficiente información." + "\n\n" + "El contexto"
+    " proporcionado menciona que el método no requiere estimación de movimiento.",
+    "No tengo suficiente información en el contexto proporcionado para determinar si"
+    " los resultados se reportan con desviación estándar.",
+]
+
+REAL_ANSWERS = [
+    "El paper utiliza el dataset **C3VD** y el dataset **EndoMapper**.",
+    "Se utilizó una NVIDIA GeForce RTX 3090.",
+    "Basado en el contexto proporcionado, el paper reporta MAE, MedAE y RMSE.",
+]
+
+
+def test_is_refusal_detects_the_refusals_seen_in_a_real_run() -> None:
+    assert all(is_refusal(text) for text in REAL_REFUSALS)
+
+
+def test_is_refusal_leaves_the_real_answers_of_that_same_run_alone() -> None:
+    assert not any(is_refusal(text) for text in REAL_ANSWERS)
+
+
+def test_is_refusal_ignores_a_late_mention_of_missing_data() -> None:
+    """Una respuesta buena puede aclarar de pasada que algo falta; eso no la
+    convierte en una negativa y el dato que si trae hay que conservarlo."""
+    answer = (
+        "El paper entrena con el dataset C3VD y con EndoMapper, ambos de colonoscopia, "
+        "usando las particiones oficiales de train y test descritas por los autores. "
+        "El tamaño exacto de cada partición no se menciona en el texto."
+    )
+
+    assert not is_refusal(answer)
+
+
+def test_is_refusal_survives_markdown_and_capitalisation() -> None:
+    assert is_refusal("**No se especifica** en el paper.")
+
+
+def test_is_refusal_survives_missing_accents() -> None:
+    """El modelo no siempre acentua igual; la deteccion no debe depender de eso."""
+    assert is_refusal("No tengo suficiente informacion en el contexto.")
+
+
+def test_the_deterministic_no_context_message_is_also_a_refusal() -> None:
+    """Las dos formas de negativa del sistema tienen que reconocerse igual:
+    la del modelo en prosa y la determinista de answer_question."""
+    assert is_refusal(NO_CONTEXT_MESSAGE)

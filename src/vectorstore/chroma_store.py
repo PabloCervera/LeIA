@@ -1,3 +1,7 @@
+"""Guarda los chunks vectorizados y los recupera por similitud semántica.
+Envuelve Chroma, pero los embeddings se calculan siempre fuera con la
+abstracción `Embedder` y se le pasan ya hechos.
+"""
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -9,13 +13,15 @@ except ImportError:  # pragma: no cover - depends on optional runtime dependency
 
 from src.config import CHROMA_DIR
 from src.embeddings.embedder import Embedder
-from src.ingest.chunker import Chunk
+from src.ingest.chunker import SECTION_REFERENCES, Chunk
 
 COLLECTION_NAME = "leia_papers"
 
 
 @dataclass
 class RetrievedChunk:
+    """Un chunk devuelto por una búsqueda, con su distancia al query."""
+
     text: str
     paper_id: str
     page: int
@@ -23,7 +29,15 @@ class RetrievedChunk:
 
 
 class ChromaStore:
+    """Índice vectorial de chunks, persistente en disco o en memoria."""
+
     def __init__(self, embedder: Embedder, persist_directory: str | Path | None = None, in_memory: bool = False):
+        """Abre (o crea) la colección donde se indexan los chunks.
+
+        Con `in_memory=True` el nombre de colección lleva un sufijo único:
+        `EphemeralClient()` comparte estado entre instancias del mismo proceso
+        y sin eso los tests se contaminaban entre sí.
+        """
         if chromadb is None:
             raise ImportError("chromadb debe estar instalado para usar ChromaStore")
 
@@ -67,20 +81,43 @@ class ChromaStore:
         return len(chunks)
 
     def count(self, paper_id: str | None = None) -> int:
+        """Cuántos chunks hay indexados, en total o de un paper concreto."""
         if paper_id is None:
             return self.collection.count()
 
         return len(self.collection.get(where={"paper_id": paper_id})["ids"])
 
-    def query(self, question: str, top_k: int = 5, paper_id: str | None = None) -> list[RetrievedChunk]:
-        """Devuelve los `top_k` chunks más relevantes para `question`."""
+    def query(
+        self,
+        question: str,
+        top_k: int = 5,
+        paper_id: str | None = None,
+        include_references: bool = False,
+    ) -> list[RetrievedChunk]:
+        """Devuelve los `top_k` chunks más relevantes para `question`.
+
+        Por defecto excluye la bibliografía: ninguna pregunta sobre el
+        contenido del paper se responde con la lista de referencias, y medido
+        contra el dataset dorado ocupaba el 30% de los fragmentos recuperados.
+        Con `include_references=True` se puede consultar igualmente, para
+        preguntas del tipo "¿de dónde sale este dataset?".
+        """
         query_embedding = self.embedder.embed([question])[0]
         query_kwargs: dict[str, object] = {
             "query_embeddings": [query_embedding],
             "n_results": top_k,
         }
+
+        conditions: list[dict] = []
         if paper_id is not None:
-            query_kwargs["where"] = {"paper_id": paper_id}
+            conditions.append({"paper_id": paper_id})
+        if not include_references:
+            conditions.append({"section": {"$ne": SECTION_REFERENCES}})
+
+        if len(conditions) == 1:
+            query_kwargs["where"] = conditions[0]
+        elif conditions:
+            query_kwargs["where"] = {"$and": conditions}
 
         results = self.collection.query(**query_kwargs)
 

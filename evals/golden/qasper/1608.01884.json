@@ -1,0 +1,57 @@
+{
+  "paper": {
+    "paper_id": "qasper-1608.01884",
+    "title": "Winograd Schemas and Machine Translation",
+    "source_pdf": "arXiv:1608.01884",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "1dc2da5078a7e5ea82ccd1c90d81999a922bc9bf",
+      "question": "Do the authors conduct experiments on the tasks mentioned?",
+      "should_answer": true,
+      "expected_pages": [
+        3
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Yes"
+    },
+    {
+      "id": "7fa3c2c0cf7f559d43e84076a9113a390c5ba03a",
+      "question": "Did they collect their own datasets?",
+      "should_answer": true,
+      "expected_pages": [
+        2
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "No"
+    },
+    {
+      "id": "9a7ba5ed1779c664d2cac92494a43517d3e87c96",
+      "question": "What data do they look at?",
+      "should_answer": true,
+      "expected_pages": [
+        2
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "WSC collection"
+    },
+    {
+      "id": "662870a90890c620a964720b2ca122a1139410ea",
+      "question": "What language do they explore?",
+      "should_answer": true,
+      "expected_pages": [
+        2,
+        3,
+        4,
+        5
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "English; French; German "
+    }
+  ]
+}

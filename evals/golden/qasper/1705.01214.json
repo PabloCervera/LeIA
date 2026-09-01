@@ -1,0 +1,43 @@
+{
+  "paper": {
+    "paper_id": "qasper-1705.01214",
+    "title": "A Hybrid Architecture for Multi-Party Conversational Systems",
+    "source_pdf": "arXiv:1705.01214",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "cc608df2884e1e82679f663ed9d9d67a4b6c03f3",
+      "question": "What evaluation metrics did look at?",
+      "should_answer": true,
+      "expected_pages": [
+        15
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "precision, recall, F1 and accuracy"
+    },
+    {
+      "id": "3e432d71512ffbd790a482c716e7079ee78ce732",
+      "question": "What datasets are used?",
+      "should_answer": true,
+      "expected_pages": [
+        13
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Custom dataset with user questions; set of documents, twitter posts and news articles, all related to finance."
+    },
+    {
+      "id": "dd76130ec5fac477123fe8880472d03fbafddef6",
+      "question": "What is the state of the art described in the paper?",
+      "should_answer": true,
+      "expected_pages": [
+        3
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "ELIZA;  PARRY; A.L.I.C.E.; Cleverbot"
+    }
+  ]
+}

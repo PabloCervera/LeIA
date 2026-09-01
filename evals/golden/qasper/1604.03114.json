@@ -1,0 +1,34 @@
+{
+  "paper": {
+    "paper_id": "qasper-1604.03114",
+    "title": "Conversational flow in Oxford-style debates",
+    "source_pdf": "arXiv:1604.03114",
+    "notes": "Generado automaticamente desde QASPER (Allen AI) v0.3. Las 'paginas' son indices de seccion, no paginas de un PDF."
+  },
+  "cases": [
+    {
+      "id": "26327ccebc620a73ba37a95aabe968864e3392b2",
+      "question": "what aspects of conversation flow do they look at?",
+      "should_answer": true,
+      "expected_pages": [
+        1,
+        3,
+        4
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "The time devoted to self-coverage, opponent-coverage, and the number of adopted discussion points."
+    },
+    {
+      "id": "ababb79dd3c301f4541beafa181f6a6726839a10",
+      "question": "what debates dataset was used?",
+      "should_answer": true,
+      "expected_pages": [
+        2
+      ],
+      "must_include": [],
+      "retrieval_only": true,
+      "reference_answer": "Intelligence Squared Debates"
+    }
+  ]
+}
