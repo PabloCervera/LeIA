@@ -2,7 +2,7 @@
 
 > Documento de valoración: qué está construido y probado (Sprints 1 y 2 cerrados, Sprint 3 en curso) y qué queda por delante. Pensado para retomar el trabajo sin tener que releer todo el historial de la sesión.
 >
-> Es también el único sitio donde vive la memoria del proyecto: decisiones de diseño, bugs reales con su causa raíz (secciones 2.4, 3.5 y 5) y roadmap (sección 4).
+> Es también el único sitio donde vive la memoria del proyecto: decisiones de diseño, bugs reales con su causa raíz (secciones 2.4, 3.5 y 4.7) y roadmap (sección 4).
 
 ---
 
@@ -16,7 +16,7 @@ Pipeline de RAG académico funcionando de extremo a extremo: PDF → parsing →
 
 Cerrado en la última sesión: los dos supuestos sobre LangGraph confirmados contra la librería real (v1.2.11), `--analyze` verificado de extremo a extremo contra un paper real con la API de Groq de verdad, y **61 tests nuevos** (97 en total, todos offline y en verde). La verificación real destapó **7 bugs nuevos** — entre ellos uno que invertía la conclusión del informe — todos corregidos y documentados en la sección 3.5.
 
-**Sprint 3 — en curso.** Infraestructura de evaluación construida y funcionando: dataset dorado anotado a mano, runner con LLM, runner de solo recuperación (sin LLM) y QASPER convertido e ingestado. Hay **línea base medida** y dos experimentos cerrados con resultados. Falta Ragas, el Agente Verificador y el CI. Ver sección 4.
+**Sprint 3 — casi cerrado.** Infraestructura de evaluación construida y funcionando: dataset dorado anotado a mano, runner con LLM, runner de solo recuperación (sin LLM), QASPER convertido e ingestado, Ragas conectado con sus métricas sin LLM, **Agente Verificador** en el grafo y **CI en GitHub Actions**. Hay línea base medida y tres experimentos cerrados. Solo quedan dos ejecuciones bloqueadas por la cuota diaria de Groq. Ver sección 4.
 
 **Sprints 4 a 6 — no iniciados**, solo diseñados a nivel de alcance en el roadmap original.
 
@@ -273,7 +273,7 @@ Decisión mantenida del Sprint 2: los tests se escribieron al final del sprint c
 
 ---
 
-## 4. Sprint 3 — en curso
+## 4. Sprint 3 — casi cerrado
 
 ### 4.1 Estructura de ficheros
 
@@ -286,13 +286,21 @@ leia/
 │   ├── retrieval.py          # Evaluación de solo recuperación (sin LLM)
 │   ├── qasper.py             # Conversor de QASPER al formato dorado
 │   ├── qasper_cli.py         # python -m evals.qasper_cli — genera e ingesta
+│   ├── ragas_eval.py         # Puente con Ragas (dependencia opcional)
+│   ├── ragas_llm.py          # Adaptadores: Ragas usando nuestro Groq
 │   ├── golden/
 │   │   ├── lightdepth.json   # 16 casos anotados a mano sobre prueba.pdf
 │   │   └── qasper/           # 50 datasets generados (uno por paper)
 │   └── results/              # Informes de cada ejecución, para comparar
 ```
 
-**176 tests en verde**, todos offline.
+```
+leia/
+├── src/agents/verifier.py       # Agente Verificador (sin LLM)
+└── .github/workflows/tests.yml  # CI: la suite en cada push y PR
+```
+
+**233 tests en verde**, todos offline y sin necesidad de API key.
 
 ### 4.2 Decisiones cerradas
 
@@ -343,7 +351,74 @@ Que dos datasets tan distintos den la misma curva es el mejor argumento de que l
 
 **Limitación reconocida**: QASPER pregunta en inglés, así que **no puede zanjar la duda original**, que era consultas en castellano contra papers en inglés. Solo dice cuánto costaría el cambio. Resolverlo pediría traducir las preguntas de QASPER al castellano.
 
-### 4.4 Bug nuevo encontrado (el 15)
+### 4.4 Agente Verificador
+
+Último nodo del grafo: `Extractor → Rigor → Resumen → Verificador`. Contrasta cada dato extraído contra el texto real de la página que dice citar.
+
+**Decisión principal: no usa LLM.** Un verificador que preguntase a un modelo si otro modelo alucinó tendría exactamente el problema que quiere resolver. Es una función pura, igual que Rigor y Resumen; solo recibe el `store` (por `partial`, como el Extractor) para poder releer la página citada — reutilizando el `get_by_pages()` que se había añadido para Ragas.
+
+**Qué comprueba**: extrae de cada afirmación las **cifras y siglas** — lo único que sobrevive a que el paper esté en inglés y la respuesta en castellano, la misma regla que rige las anclas del dataset dorado — y verifica que aparezcan en la página citada. Tres veredictos:
+
+| Veredicto | Significado |
+|---|---|
+| `VERIFICADO` | Todas las cifras y siglas del dato están en la página que cita |
+| `SOSPECHOSO` | Alguna no está, o la página citada no tiene texto indexado |
+| `NO_VERIFICABLE` | La afirmación es prosa sin cifras: esta comprobación no llega ahí |
+
+`NO_VERIFICABLE` no es ni aprobado ni suspenso, y esa distinción es deliberada: contrastar prosa comparando cadenas no verifica nada, y fingir que sí daría una falsa sensación de comprobación.
+
+**Sesgo elegido: preferir callar a acusar en falso.** Las siglas en minúscula no se comprueban, los tokens de menos de 3 caracteres se ignoran (un "1" suelto sale en cualquier página) y los separadores de millar se normalizan (el modelo escribe 7.200 donde el paper pone 7,200). Un verificador que grita sin motivo se acaba ignorando, y entonces no sirve de nada.
+
+**Limitación reconocida**: solo cubre lo comprobable léxicamente. La verificación semántica — "¿esta frase se deduce del texto?" — es `faithfulness` de Ragas, que necesita un juez LLM y sigue pendiente.
+
+En el informe del CLI aparece como una línea cuando todo cuadra, y como un bloque de avisos solo cuando hay algo sospechoso. Un aviso que sale siempre deja de leerse.
+
+### 4.5 Ragas conectado (métricas sin LLM)
+
+`evals/ragas_eval.py` traduce nuestros casos dorados a muestras de Ragas. **Es dependencia opcional** (`try/except ImportError`, igual que `chromadb`), y vive en `requirements-evals.txt` aparte: ragas arrastra 28 paquetes (langchain, openai, pandas, pyarrow) que el pipeline no necesita.
+
+Funcionan `context_precision` y `context_recall` en sus variantes `NonLLM*`, que comparan cadenas con `rapidfuzz` y **no gastan cuota**. Y dicen algo que nuestra métrica binaria escondía:
+
+| top_k | Acierto propio | Ragas precision | Ragas recall |
+|---|---|---|---|
+| 3 | 69% | **0.641** | 0.108 |
+| 5 (actual) | 77% | 0.589 | 0.171 |
+| 8 | 85% | 0.558 | 0.243 |
+| 12 | 92% | **0.537** | 0.338 |
+
+**El acierto sube con `top_k` y la precisión baja.** Traer más fragmentos aumenta la probabilidad de acertar la página y a la vez ensucia el contexto que ve el LLM. Eso complica la recomendación de `top_k=8`: ya no es "mejor sin más", es un intercambio entre encontrar y no distraer, y solo la validación end-to-end puede decidirlo.
+
+Ojo con el recall: es bajo en parte por cómo se construye el contexto de referencia — se usan *todos* los chunks de las páginas esperadas, y una página tiene ~7. Sirve para comparar configuraciones, no como cifra absoluta.
+
+**Métricas con juez LLM: montadas, sin ejecutar todavía.** `faithfulness` (¿la respuesta se sostiene en el contexto recuperado?) y `response_relevancy` (¿contesta a lo que se preguntó?) son la medida graduada de alucinación que el Verificador no puede dar, porque él solo sabe de cifras y siglas.
+
+Para que Ragas las calcule con **nuestro** Groq y no con OpenAI, `evals/ragas_llm.py` adapta lo que ya existe:
+
+- `GroqRagasLLM` envuelve `GroqClient` con la interfaz `BaseRagasLLM`. Se envuelve el cliente del proyecto en vez de instalar `langchain-groq`: así el juez hereda la configuración de `config.py`, el control de errores de `GroqError` y el `reasoning_effort` ya resuelto, y no entra otra dependencia. Ragas evalúa en asíncrono y `GroqClient` es síncrono, así que `agenerate_text` lo saca a un hilo.
+- `LocalRagasEmbeddings` envuelve el `Embedder` del proyecto, que `response_relevancy` necesita. Se reutiliza **el mismo modelo que indexa el corpus**: medir con otro compararía cosas que no son comparables.
+
+**Aviso metodológico que hay que tener presente al leer esas cifras**: por defecto el juez es el mismo modelo que genera la respuesta, porque es el único configurado. Un modelo juzgándose a sí mismo tiende a aprobarse, así que valen para **comparar dos configuraciones entre sí**, no como nota absoluta. `evaluate_with_judge` acepta otro cliente como juez cuando haya presupuesto.
+
+`evaluate_with_judge(..., limit=N)` existe justamente por la cuota: `faithfulness` trocea la respuesta en afirmaciones y verifica cada una por separado, así que cuesta varias llamadas **por caso**. Con 13 positivos se dispara.
+
+**Tres problemas de dependencias que hubo que resolver**, todos documentados en `requirements-evals.txt`:
+1. Ragas 0.4.3 viene roto: importa `langchain_community.chat_models.vertexai`, que la 0.4 ya no tiene. Se fija `langchain-community<0.4`.
+2. Las cuatro métricas que usa el proyecto solo funcionan por la ruta `ragas.metrics`, que la propia librería marca como deprecada: las `NonLLM*` y `ResponseRelevancy` no existen en `ragas.metrics.collections`, y el `Faithfulness` que sí está ahí exige un `InstructorBaseRagasLLM`, otra interfaz distinta. Por eso se fija `ragas==0.4.3`.
+3. Consecuencia a futuro: **migrar a ragas 1.x obligará a reescribir los adaptadores** de `evals/ragas_llm.py` contra la interfaz Instructor. Queda anotado como `TODO` en el código.
+
+### 4.6 CI en GitHub Actions
+
+`.github/workflows/tests.yml`: la suite entera en cada push a `main` y en cada PR.
+
+Corre **sin secretos ni API keys**, porque toda la suite es offline por diseño. Se verificó de verdad simulando las dos condiciones del CI: sin fichero `.env` y sin `ragas` instalada.
+
+**Y esa comprobación encontró un fallo real**: `pytest.importorskip` solo salta ante un `ModuleNotFoundError`; cualquier otro `ImportError` lo relanza, porque asume instalación rota. Pero "instalada y rota" es exactamente lo que pasó hoy con ragas y `langchain-community` — y en ese caso la funcionalidad tampoco está disponible, así que saltar es lo correcto. Los tests de Ragas se saltan ahora con `pytest.mark.skipif` atado a la misma señal que usa el código de producción (`ragas_eval.SingleTurnSample is None`), no con `importorskip`.
+
+Instala solo `requirements.txt`, no el de evaluación: los tests que necesitan Ragas se saltan solos.
+
+**Lo que el CI no hace todavía, y por qué**: las evals no corren en cada PR. La de LLM necesita cuota y un secreto; la de recuperación necesita un índice de Chroma ya poblado, que no se versiona. Lo que sí corre en CI es la **validación del dataset dorado**, incluido el test que contrasta cada anotación contra el PDF real — que es la parte de la evaluación que puede romperse por descuido.
+
+### 4.7 Bug nuevo encontrado (el 15)
 
 **`is_refusal` no reconocía la propia negativa determinista del sistema.**
 
@@ -354,13 +429,25 @@ Que dos datasets tan distintos den la misma curva es el mejor argumento de que l
 
 Encaja en el patrón 1 de la sección 6: una abstracción que cubría el caso fácil y dejaba escapar el difícil.
 
-### 4.5 Lo pendiente, en orden
+### 4.8 Lo pendiente
 
-1. **Validar `top_k=8` end-to-end** (bloqueado por cuota, ver 4.3).
-2. **Pasar los 60 negativos de QASPER** por la eval con LLM — medida de alucinación a escala, sin código nuevo (bloqueado por cuota).
-3. **Ragas** (paso 4): faithfulness y context precision/recall, usando los `reference_answer` ya escritos. Resuelve además la parte semántica que las anclas por subcadena no pueden cubrir.
-4. **Agente Verificador** (paso 5).
-5. **CI con GitHub Actions** (paso 6). Dato de diseño ya medido: la cuota gratuita de Groq son **200.000 tokens/día y cada eval completa consume ~1/6**, así que el CI tendrá que apoyarse en la eval de recuperación (gratis) y reservar la del LLM para menos ocasiones.
+**Bloqueado por la cuota diaria de Groq** (200.000 tokens/día; cada eval completa consume ~1/6). No hace falta escribir código, solo ejecutar:
+
+1. **Validar `top_k=8` end-to-end** sobre los 16 casos y comparar contra `evals/results/prueba-B-sin-bibliografia.json` (11/16). Con lo que dice Ragas en 4.5, ya no es una mejora evidente: hay que mirar casos superados y negativas indebidas, no solo el acierto de página.
+2. **Pasar los 60 negativos de QASPER** por la eval con LLM — medida de alucinación a escala.
+3. **Ejecutar `--analyze` con el Verificador** contra un paper real. Está probado con 18 tests offline, pero no se ha visto contra la salida real del LLM; el resto de heurísticas de este proyecto han fallado justo ahí.
+
+**Pendiente de decisión, no de ejecución:**
+
+4. **Ejecutar `faithfulness` y `response_relevancy`** sobre unos pocos casos. El código está montado y probado con dobles (ver 4.5); falta gastar cuota en ello.
+
+**Descartado, con motivo:**
+
+5. ~~Traducir las preguntas de QASPER al castellano~~ para zanjar la duda del embedder multilingüe. Se descarta por tres razones: traducir a máquina mide *castellano traducido automáticamente*, que no es cómo escribe el usuario — un proxy de un proxy; el precio del cambio ya está medido (~5 puntos peor en inglés) y habría que demostrar una ganancia grande solo para empatar; y sobre todo, **el problema parece estar mal planteado**.
+
+   Las 9 preguntas que usa `--analyze` (`_QUESTIONS` en `extractor.py`) son **cadenas internas del proyecto**, en castellano, buscando en un corpus en inglés. El usuario no las ve nunca. Escribirlas en inglés eliminaría el desajuste de idioma en la vía principal del producto sin cambiar de embedder, sin reindexar y sin dependencias; la respuesta seguiría saliendo en castellano añadiendo una línea al `SYSTEM_PROMPT`.
+
+   **Experimento propuesto, y es barato**: traducir a mano las 13 preguntas positivas del dataset dorado y medir el acierto de recuperación en castellano frente a inglés con `evals/retrieval.py`. Es gratis, determinista y responde a la pregunta de fondo con 13 traducciones en vez de 800.
 
 ---
 

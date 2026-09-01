@@ -1,0 +1,20 @@
+# Dependencias SOLO de la evaluacion (Sprint 3). El pipeline funciona sin
+# ellas: evals/ragas_eval.py importa ragas con try/except, mismo patron que
+# chromadb. Instalar con:  pip install -r requirements-evals.txt
+#
+# Se separan de requirements.txt a proposito: ragas arrastra 28 paquetes
+# (langchain, openai, pandas, pyarrow...) y quien solo quiera usar el RAG no
+# tiene por que cargar con ellos.
+
+-r requirements.txt
+
+# Solo hace falta para `evals/ragas_eval.py`. El pipeline funciona sin esto:
+# el modulo lo importa con try/except, mismo patron que chromadb.
+# Version fijada a proposito: las metricas NonLLM* (las que no gastan cuota de
+# API) solo existen en la ruta `ragas.metrics`, que la 1.0 eliminara.
+ragas==0.4.3
+# rapidfuzz: la distancia de cadenas que usan esas metricas NonLLM*.
+rapidfuzz==3.14.6
+# langchain-community<0.4: ragas 0.4.3 importa langchain_community.chat_models
+# .vertexai, que la 0.4 ya no tiene. Sin este tope, `import ragas` revienta.
+langchain-community<0.4

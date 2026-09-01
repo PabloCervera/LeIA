@@ -7,13 +7,14 @@ from typing import TypedDict
 from src.agents.extractor import ExtractionResult
 from src.agents.rigor import EvaluationResult
 from src.agents.summarizer import SummaryResult
+from src.agents.verifier import VerificationResult
 
 
 class GraphState(TypedDict):
     """Lo que cada nodo del grafo puede leer y escribir.
 
     Los tres resultados arrancan en `None` y se van rellenando en orden
-    (Extractor → Rigor → Resumen). `store` y `llm` no están aquí a propósito:
+    (Extractor → Rigor → Resumen → Verificador). `store` y `llm` no están aquí a propósito:
     son infraestructura, no datos de dominio, y se inyectan con `partial`.
     """
 
@@ -21,3 +22,4 @@ class GraphState(TypedDict):
     extraction: ExtractionResult | None
     evaluation: EvaluationResult | None
     summary: SummaryResult | None
+    verification: VerificationResult | None

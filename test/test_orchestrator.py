@@ -28,6 +28,7 @@ class FakeStore:
     def __init__(self, chunks: list[RetrievedChunk] | None = None):
         self._chunks = chunks if chunks is not None else []
         self.query_calls: list[dict] = []
+        self.page_calls: list[tuple] = []
 
     def query(
         self,
@@ -46,6 +47,11 @@ class FakeStore:
             }
         )
         return self._chunks
+
+    def get_by_pages(self, paper_id: str, pages, include_references: bool = False):
+        """Lo usa el Verificador para releer la página que cita cada dato."""
+        self.page_calls.append((paper_id, tuple(pages)))
+        return [c for c in self._chunks if c.page in set(pages)]
 
 
 class FakeLLM:
@@ -133,7 +139,13 @@ def test_build_graph_returns_a_compiled_graph_reusable_for_several_papers() -> N
     graph = build_graph(store_with_content(), FakeLLM())
 
     def initial(paper_id: str) -> dict:
-        return {"paper_id": paper_id, "extraction": None, "evaluation": None, "summary": None}
+        return {
+            "paper_id": paper_id,
+            "extraction": None,
+            "evaluation": None,
+            "summary": None,
+            "verification": None,
+        }
 
     first = graph.invoke(initial("paper-1"))
     second = graph.invoke(initial("paper-2"))

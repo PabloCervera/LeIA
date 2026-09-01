@@ -28,6 +28,16 @@ class RetrievedChunk:
     score: float  # distancia: más bajo = más parecido
 
 
+@dataclass
+class PaperSummary:
+    """Lo que hace falta para enseñar un paper ingestado en una línea."""
+
+    paper_id: str
+    title: str
+    chunks: int
+    pages: int
+
+
 class ChromaStore:
     """Índice vectorial de chunks, persistente en disco o en memoria."""
 
@@ -56,8 +66,13 @@ class ChromaStore:
             metadata={"hnsw:space": "cosine"},
         )
 
-    def add_chunks(self, chunks: list[Chunk]) -> int:
-        """Calcula embeddings de `chunks` y los guarda. Devuelve cuántos añadió."""
+    def add_chunks(self, chunks: list[Chunk], paper_title: str = "") -> int:
+        """Calcula embeddings de `chunks` y los guarda. Devuelve cuántos añadió.
+
+        El título se repite en cada chunk a propósito: Chroma no tiene dónde
+        guardar datos por documento, y es lo que permite que `list_papers()`
+        enseñe algo legible en vez de un identificador suelto.
+        """
         if not chunks:
             return 0
 
@@ -74,11 +89,43 @@ class ChromaStore:
                     "page": chunk.page,
                     "chunk_index": chunk.chunk_index,
                     "section": chunk.section,
+                    "title": paper_title,
                 }
                 for chunk in chunks
             ],
         )
         return len(chunks)
+
+    def list_papers(self) -> list[PaperSummary]:
+        """Resumen de cada paper indexado, ordenado por identificador.
+
+        Existe porque sin esto no hay forma de saber qué hay ingestado: había
+        que acordarse de los `paper_id` de memoria.
+        """
+        stored = self.collection.get(include=["metadatas"])
+
+        resumen: dict[str, dict] = {}
+        for metadata in stored["metadatas"]:
+            paper_id = str(metadata.get("paper_id", ""))
+            if not paper_id:
+                continue
+            datos = resumen.setdefault(paper_id, {"title": "", "chunks": 0, "pages": set()})
+            datos["chunks"] += 1
+            datos["pages"].add(int(metadata.get("page", 0)))
+            # Los papers ingestados antes de que se guardara el título no lo
+            # tienen: se queda vacío y el CLI enseña el identificador.
+            if not datos["title"]:
+                datos["title"] = str(metadata.get("title") or "")
+
+        return [
+            PaperSummary(
+                paper_id=paper_id,
+                title=datos["title"],
+                chunks=datos["chunks"],
+                pages=len(datos["pages"]),
+            )
+            for paper_id, datos in sorted(resumen.items())
+        ]
 
     def count(self, paper_id: str | None = None) -> int:
         """Cuántos chunks hay indexados, en total o de un paper concreto."""
@@ -86,6 +133,44 @@ class ChromaStore:
             return self.collection.count()
 
         return len(self.collection.get(where={"paper_id": paper_id})["ids"])
+
+    def get_by_pages(
+        self,
+        paper_id: str,
+        pages: list[int] | tuple[int, ...],
+        include_references: bool = False,
+    ) -> list[RetrievedChunk]:
+        """Devuelve los chunks de unas páginas concretas, sin buscar nada.
+
+        No usa embeddings: es una consulta por metadatos. Existe para poder
+        reconstruir el contexto que *debería* haberse recuperado según el
+        dataset dorado, que es el `reference_contexts` que piden las métricas
+        de Ragas.
+        """
+        if not pages:
+            return []
+
+        conditions: list[dict] = [
+            {"paper_id": paper_id},
+            {"page": {"$in": list(pages)}},
+        ]
+        if not include_references:
+            conditions.append({"section": {"$ne": SECTION_REFERENCES}})
+
+        found = self.collection.get(where={"$and": conditions})
+
+        chunks = [
+            RetrievedChunk(
+                text=document,
+                paper_id=str(metadata.get("paper_id", "")),
+                page=int(metadata.get("page", 0)),
+                score=0.0,  # no hay distancia: no se ha buscado, se ha filtrado
+            )
+            for document, metadata in zip(found["documents"], found["metadatas"])
+        ]
+        # Orden estable por página y por posición dentro del paper, para que
+        # dos ejecuciones construyan el mismo contexto de referencia.
+        return sorted(chunks, key=lambda chunk: (chunk.page, chunk.text))
 
     def query(
         self,

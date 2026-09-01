@@ -1,0 +1,30 @@
+name: tests
+
+# La suite entera es offline por diseño (FakeEmbedder, FakeLLM, dobles de Groq,
+# Chroma en memoria), así que corre en CI sin API keys ni secretos.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias del núcleo
+        # Solo requirements.txt, no requirements-evals.txt: ragas arrastra 28
+        # paquetes que ningún test necesita. Los tests que la usan se saltan
+        # solos con pytest.importorskip.
+        run: pip install -r requirements.txt
+
+      - name: Ejecutar la suite
+        # Sin variables de entorno: si algún test necesitara una API key real,
+        # fallaría aquí, y esa es justamente la señal que se quiere.
+        run: pytest

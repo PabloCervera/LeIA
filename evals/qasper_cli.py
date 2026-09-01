@@ -48,7 +48,7 @@ def ingest(papers: list[tuple[str, dict]], store: ChromaStore, chunker: Chunker)
     for position, (arxiv_id, raw_paper) in enumerate(papers, start=1):
         paper = build_paper(arxiv_id, raw_paper)
         chunks = chunker.split(paper)
-        total += store.add_chunks(chunks)
+        total += store.add_chunks(chunks, paper_title=paper.title)
         print(f"  [{position}/{len(papers)}] {paper.paper_id}: {len(paper.page_list)} secciones, {len(chunks)} chunks")
     return total
 

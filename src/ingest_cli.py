@@ -1,9 +1,11 @@
-"""Punto de entrada por terminal: ingesta un PDF (`--pdf`), pregunta sobre un
-paper ya ingestado (`--ask`) o lanza el informe completo de agentes
-(`--analyze`). Todo fallo esperable sale como una línea, sin traceback.
+"""Punto de entrada por terminal: ingesta un PDF (`--pdf`), lista lo ingestado
+(`--list`), pregunta sobre un paper (`--ask`) o lanza el informe completo de
+agentes (`--analyze`). Todo fallo esperable sale como una línea, sin traceback.
 """
 import argparse
+import re
 import sys
+import unicodedata
 from pathlib import Path
 
 from src.agents.orchestrator import run as run_agents
@@ -15,17 +17,44 @@ from src.rag.qa import answer_question
 from src.vectorstore.chroma_store import ChromaStore
 
 
+def slugify(texto: str) -> str:
+    """Convierte un texto en un identificador corto, legible y escribible.
+
+    Se usa para no obligar a inventarse un `--paper-id` en cada ingesta: el
+    nombre del fichero suele ser mejor identificador que cualquier cosa que
+    uno improvise, y encima es el mismo la próxima vez.
+    """
+    sin_acentos = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    limpio = re.sub(r"[^a-zA-Z0-9]+", "-", sin_acentos).strip("-").lower()
+    return limpio[:60] or "paper"
+
+
 def ingest(pdf_path: Path, paper_id: str) -> None:
     """Parsea, trocea, calcula embeddings y guarda un paper en la vector DB."""
     paper = SimplePDFParser().parse(pdf_path, paper_id)
-    print(f"Parseado: {len(paper.page_list)} páginas, título: {paper.title}")
-
     chunks = Chunker().split(paper)
-    print(f"Troceado: {len(chunks)} chunks")
 
     store = ChromaStore(embedder=SentenceTransformerEmbedder())
-    indexed = store.add_chunks(chunks)
-    print(f"Indexado: {indexed} chunks con paper_id={paper_id}")
+    indexed = store.add_chunks(chunks, paper_title=paper.title)
+
+    print(f"Ingestado como '{paper_id}'")
+    print(f"  {paper.title}")
+    print(f"  {len(paper.page_list)} páginas, {indexed} fragmentos indexados")
+
+
+def list_papers() -> None:
+    """Enseña qué papers hay ingestados y con qué identificador."""
+    papers = ChromaStore(embedder=SentenceTransformerEmbedder()).list_papers()
+    if not papers:
+        print("No hay ningún paper ingestado todavía.")
+        print("Ingesta uno con: --pdf ruta/al/paper.pdf")
+        return
+
+    ancho = max(len(p.paper_id) for p in papers)
+    print(f"{len(papers)} papers ingestados:\n")
+    for paper in papers:
+        titulo = _shorten(paper.title, 52) if paper.title else "(sin título)"
+        print(f"  {paper.paper_id:<{ancho}}  {titulo:<52}  {paper.pages:>3} pág")
 
 
 def require_ingested(store: ChromaStore, paper_id: str) -> None:
@@ -44,6 +73,36 @@ def require_ingested(store: ChromaStore, paper_id: str) -> None:
         )
 
 
+def _shorten(texto: str, ancho: int) -> str:
+    """Recorta a `ancho` caracteres sin cortar palabras."""
+    texto = " ".join(texto.split())
+    if len(texto) <= ancho:
+        return texto
+    return texto[:ancho].rsplit(" ", 1)[0] + "…"
+
+
+def _clean_answer(texto: str) -> str:
+    """Quita de una respuesta el bloque de fuentes que redacta el modelo.
+
+    El prompt de `qa.py` le pide al LLM que cite la página, y muchos modelos
+    contestan añadiendo un "Fuentes: - Fragmento 1, página 7: ..." al final.
+    Para el informe sobra: las páginas ya se muestran aparte, sacadas de los
+    chunks reales. Es limpieza de presentación, no se toca lo que se guarda.
+    """
+    for marca in ("\nFuentes:", "\nFuente:", "\nReferencias:"):
+        posicion = texto.find(marca)
+        if posicion != -1:
+            texto = texto[:posicion]
+    return " ".join(texto.split())
+
+
+def _print_field(etiqueta: str, valor: str, pagina: int | None, ancho: int) -> None:
+    """Imprime una línea del informe: campo, valor recortado y página."""
+    cita = f"  [pág. {pagina}]" if pagina else ""
+    relleno = "." * max(2, ancho + 2 - len(etiqueta))
+    print(f"  {etiqueta} {relleno} {_shorten(_clean_answer(valor), 62)}{cita}")
+
+
 def analyze(paper_id: str, llm) -> None:
     """Ejecuta el grafo de agentes completo (Extractor -> Rigor -> Resumen)
     y muestra el SummaryResult final por terminal."""
@@ -56,22 +115,93 @@ def analyze(paper_id: str, llm) -> None:
     if summary is None:
         sys.exit("El grafo terminó sin generar resumen. Revisa el estado intermedio.")
 
-    print(summary.overview)
+    extraction = final_state["extraction"]
+    evaluation = final_state["evaluation"]
+    print_report(paper_id, extraction, evaluation, summary, final_state["verification"])
 
-    if summary.strengths:
-        print("\nFortalezas:")
-        for s in summary.strengths:
-            print(f"  + {s}")
 
-    if summary.limitations:
-        print("\nLimitaciones:")
-        for l in summary.limitations:
-            print(f"  - {l}")
+# Nombre legible de cada campo del checklist, para no enseñar el identificador
+# interno en la cara del usuario.
+_ETIQUETAS = {
+    "research_question": "Pregunta",
+    "methodology": "Metodología",
+    "dataset": "Dataset",
+    "code_availability": "Código",
+    "result_variation": "Variación",
+    "compute_infrastructure": "Hardware",
+    "metrics": "Métricas",
+    "results": "Resultados",
+    "hyperparameters": "Hiperparámetros",
+}
+
+_SIMBOLO = {"cumple": "+", "parcial": "~", "no_cumple": "-", "no_aplica": " "}
+
+
+def print_report(paper_id: str, extraction, evaluation, summary, verification=None) -> None:
+    """Vuelca el informe en un formato que se pueda leer de un vistazo.
+
+    Antes se volcaba la respuesta cruda del LLM campo a campo, incluido el
+    bloque de fuentes que redacta el propio modelo, y salía un muro de texto.
+    Aquí cada campo ocupa una línea, con su página al final y un símbolo que
+    resume el veredicto del checklist.
+    """
+    ancho = max(len(e) for e in _ETIQUETAS.values())
+
+    print(f"\n{'=' * 78}")
+    print(f"  {paper_id}")
+    print(f"{'=' * 78}\n")
+
+    print("QUÉ HACE EL PAPER\n")
+    for campo in ("research_question", "methodology", "dataset"):
+        item = getattr(extraction, campo, None)
+        valor = _clean_answer(item.value) if item else "no especificado en el paper"
+        _print_field(_ETIQUETAS[campo], valor, item.page if item else None, ancho)
+
+    print("\nREPRODUCIBILIDAD\n")
+    for evaluado in evaluation.items:
+        etiqueta = _ETIQUETAS.get(evaluado.item, evaluado.item)
+        simbolo = _SIMBOLO.get(evaluado.status.value, " ")
+        relleno = "." * max(2, ancho + 2 - len(etiqueta))
+        texto = _shorten(_clean_answer(evaluado.justification), 56)
+        cita = f"  [pág. {evaluado.page}]" if evaluado.page else ""
+        print(f"  {simbolo} {etiqueta} {relleno} {texto}{cita}")
+
+    cumple = sum(1 for i in evaluation.items if i.status.value == "cumple")
+    aplican = sum(1 for i in evaluation.items if i.status.value != "no_aplica")
+    print(f"\n  {cumple} de {aplican} criterios cumplidos   (+ cumple  ~ parcial  - no cumple)")
 
     if summary.citations:
-        print("\nCitas:")
-        for c in summary.citations:
-            print(f"  - página {c.page}: {c.value}")
+        paginas = sorted({c.page for c in summary.citations})
+        print(f"\n  Páginas citadas: {', '.join(str(p) for p in paginas)}")
+
+    if verification is not None:
+        print_verification(verification, ancho)
+    print()
+
+
+def print_verification(verification, ancho: int) -> None:
+    """Avisa de los datos cuyas cifras no aparecen en la página que citan.
+
+    Solo se imprime el detalle cuando hay algo sospechoso: en el caso normal
+    basta una línea diciendo que se comprobó y salió limpio. Un aviso que sale
+    siempre acaba dejando de leerse.
+    """
+    total = len(verification.claims)
+    comprobados = len(verification.verified)
+
+    if verification.is_clean:
+        print(
+            f"\n  Verificación: {comprobados} de {total} datos contrastados "
+            "contra su página, sin discrepancias"
+        )
+        return
+
+    print("\n  ATENCIÓN — datos que no cuadran con la página que citan:\n")
+    for claim in verification.suspicious:
+        etiqueta = _ETIQUETAS.get(claim.item, claim.item)
+        relleno = "." * max(2, ancho + 2 - len(etiqueta))
+        print(f"  ! {etiqueta} {relleno} {claim.justification}")
+    print(f"\n  {len(verification.suspicious)} de {total} datos no se pudieron respaldar.")
 
 
 def main() -> None:
@@ -82,10 +212,15 @@ def main() -> None:
     """
     parser = argparse.ArgumentParser(description="Ingesta y consulta de papers en LeIA")
     parser.add_argument("--pdf", type=Path, help="Ruta del PDF a ingestar")
-    parser.add_argument("--paper-id", help="Identificador del paper; obligatorio con --pdf, --ask y --analyze")
+    parser.add_argument("--list", action="store_true", help="Lista los papers ya ingestados")
+    parser.add_argument("--paper-id", help="Identificador del paper; con --pdf se deduce del nombre del fichero")
     parser.add_argument("--ask", help="Pregunta a responder usando el paper ya ingestado")
     parser.add_argument("--analyze", action="store_true", help="Ejecuta el flujo completo de agentes (Extractor -> Rigor -> Resumen) sobre el paper ya ingestado")
     args = parser.parse_args()
+
+    if args.list:
+        list_papers()
+        return
 
     if args.ask:
         if not args.paper_id:
@@ -121,13 +256,14 @@ def main() -> None:
         return
 
     if args.pdf:
-        if not args.paper_id:
-            sys.exit("--pdf necesita también --paper-id para identificar el paper en la vector DB.")
+        # Sin --paper-id se deduce del nombre del fichero: obligar a inventarse
+        # uno en cada ingesta era el primer roce de uso del programa.
+        paper_id = args.paper_id or slugify(args.pdf.stem)
 
         # NoExtractableTextError hereda de ParserError, así que este except cubre
         # tanto el PDF escaneado sin texto como el PDF corrupto o cifrado.
         try:
-            ingest(args.pdf, args.paper_id)
+            ingest(args.pdf, paper_id)
         except (FileNotFoundError, ParserError) as error:
             sys.exit(str(error))
         return

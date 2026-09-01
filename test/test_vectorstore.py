@@ -125,3 +125,113 @@ def test_the_bibliography_filter_also_works_without_paper_id(store) -> None:
     results = store.query("C3VD", top_k=10)
 
     assert [chunk.page for chunk in results] == [5]
+
+
+# --- recuperación por páginas -------------------------------------------------
+
+
+def test_get_by_pages_returns_only_the_requested_pages(store) -> None:
+    """Consulta por metadatos, sin embeddings: se usa para reconstruir el
+    contexto que el dataset dorado dice que debería haberse recuperado."""
+    store.add_chunks([
+        body_chunk("b1", "contenido de la pagina 5", 5),
+        body_chunk("b2", "contenido de la pagina 6", 6),
+        body_chunk("b3", "contenido de la pagina 7", 7),
+    ])
+
+    chunks = store.get_by_pages("paper-a", [5, 7])
+
+    assert [c.page for c in chunks] == [5, 7]
+
+
+def test_get_by_pages_excludes_the_bibliography_by_default(store) -> None:
+    store.add_chunks([
+        body_chunk("b1", "cuerpo de la pagina 9", 9),
+        reference_chunk("r1", "[5] una referencia de la pagina 9", 9),
+    ])
+
+    chunks = store.get_by_pages("paper-a", [9])
+
+    assert [c.text for c in chunks] == ["cuerpo de la pagina 9"]
+
+
+def test_get_by_pages_returns_nothing_without_pages(store) -> None:
+    """Un caso negativo no tiene páginas esperadas: no hay nada que pedir."""
+    store.add_chunks([body_chunk("b1", "contenido", 5)])
+
+    assert store.get_by_pages("paper-a", []) == []
+
+
+def test_get_by_pages_is_ordered_so_two_runs_build_the_same_context(store) -> None:
+    """Si el orden cambiara, dos ejecuciones darían contextos de referencia
+    distintos y las métricas no serían comparables."""
+    store.add_chunks([
+        body_chunk("b1", "zzz ultimo", 7),
+        body_chunk("b2", "aaa primero", 5),
+        body_chunk("b3", "mmm medio", 5),
+    ])
+
+    chunks = store.get_by_pages("paper-a", [5, 7])
+
+    assert [c.text for c in chunks] == ["aaa primero", "mmm medio", "zzz ultimo"]
+
+
+def test_get_by_pages_does_not_mix_papers(store) -> None:
+    store.add_chunks([
+        body_chunk("b1", "del paper a", 5),
+        Chunk(id="otro", paper_id="paper-b", text="del paper b", page=5,
+              section=SECTION_BODY, chunk_index=0),
+    ])
+
+    chunks = store.get_by_pages("paper-a", [5])
+
+    assert [c.text for c in chunks] == ["del paper a"]
+
+
+# --- listado de papers --------------------------------------------------------
+
+
+def test_list_papers_groups_chunks_by_paper(store) -> None:
+    """Sin esto no había forma de saber qué hay ingestado: había que
+    acordarse de los paper_id de memoria."""
+    store.add_chunks([body_chunk("a1", "uno", 1), body_chunk("a2", "dos", 2)], paper_title="Paper A")
+    store.add_chunks(
+        [Chunk(id="b1", paper_id="paper-b", text="tres", page=1, section=SECTION_BODY, chunk_index=0)],
+        paper_title="Paper B",
+    )
+
+    papers = store.list_papers()
+
+    assert [(p.paper_id, p.title, p.chunks, p.pages) for p in papers] == [
+        ("paper-a", "Paper A", 2, 2),
+        ("paper-b", "Paper B", 1, 1),
+    ]
+
+
+def test_list_papers_counts_distinct_pages_not_chunks(store) -> None:
+    """Dos fragmentos de la misma página son una página, no dos."""
+    store.add_chunks([body_chunk("a1", "uno", 3), body_chunk("a2", "dos", 3)], paper_title="A")
+
+    assert store.list_papers()[0].pages == 1
+
+
+def test_list_papers_survives_papers_ingested_before_titles_existed(store) -> None:
+    """Los indexados antes de guardar el título no lo tienen: el listado
+    enseña el identificador y sigue funcionando."""
+    store.add_chunks([body_chunk("a1", "uno", 1)])
+
+    assert store.list_papers()[0].title == ""
+
+
+def test_list_papers_is_empty_on_a_fresh_store(store) -> None:
+    assert store.list_papers() == []
+
+
+def test_list_papers_counts_the_bibliography_too(store) -> None:
+    """El listado dice qué hay indexado, no qué se busca por defecto."""
+    store.add_chunks(
+        [body_chunk("a1", "cuerpo", 1), reference_chunk("r1", "[1] una cita", 9)],
+        paper_title="A",
+    )
+
+    assert store.list_papers()[0].chunks == 2
