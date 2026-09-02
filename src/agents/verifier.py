@@ -1,35 +1,26 @@
-"""Agente Verificador: último nodo del grafo. Contrasta cada dato extraído
-contra el texto real de la página que lo cita, para cazar cifras y nombres que
-el modelo se haya inventado antes de que lleguen al usuario.
+"""Agente Verificador: último nodo del grafo. Busca cifras y siglas que el
+modelo haya reportado y no aparezcan en ninguna parte del paper, que es la
+fabricación de verdad, antes de que el informe llegue al usuario.
 """
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING
 
+from src.agents.evidence import appears_in, extract_checkable
 from src.agents.extractor import ExtractionResult, SourcedItem
 
 if TYPE_CHECKING:
     from src.agents.state import GraphState
 
-# Longitud mínima de un token comprobable. Por debajo hay demasiadas
-# coincidencias casuales: "de", "el", "1" aparecen en cualquier página.
-_MIN_TOKEN_LENGTH = 3
-
-# Cifras y siglas: lo único que sobrevive a que el paper esté en inglés y la
-# respuesta en castellano. Es la misma regla que rige las anclas del dataset
-# dorado, y por el mismo motivo.
-_NUMERO = re.compile(r"\d+(?:[.,]\d+)*")
-_SIGLA = re.compile(r"\b[A-Z][A-Za-z]*\d*[A-Z0-9][A-Za-z0-9-]*\b")
-
-# Palabras que parecen siglas pero son ruido del formato de la respuesta.
-_RUIDO = frozenset({"NVIDIA", "GPU", "CPU", "RAM"})
+# Tope de páginas al releer un paper entero. Es un artículo científico, no un
+# libro: 200 cubre cualquier caso realista con margen de sobra.
+_MAX_PAGES = 200
 
 
 class VerificationStatus(Enum):
-    """Veredicto de una afirmación contrastada contra su página.
+    """Veredicto de una afirmación contrastada contra el paper.
 
     `NO_VERIFICABLE` no es un aprobado ni un suspenso: es reconocer que esta
     comprobación, que solo sabe de cifras y siglas, no tiene nada que agarrar
@@ -43,13 +34,18 @@ class VerificationStatus(Enum):
 
 @dataclass
 class ClaimVerification:
-    """Resultado de contrastar un dato extraído contra su página de origen."""
+    """Resultado de contrastar un dato extraído contra el texto del paper."""
 
     item: str
     status: VerificationStatus
-    page: int
+    pages: tuple[int, ...]
     justification: str
     unsupported: tuple[str, ...] = ()
+
+    @property
+    def page(self) -> int:
+        """Página principal citada por el dato, para las líneas de informe."""
+        return self.pages[0] if self.pages else 0
 
 
 @dataclass
@@ -61,12 +57,12 @@ class VerificationResult:
 
     @property
     def suspicious(self) -> list[ClaimVerification]:
-        """Afirmaciones con datos que no aparecen en la página que citan."""
+        """Afirmaciones con cifras que no están en ninguna parte del paper."""
         return [c for c in self.claims if c.status == VerificationStatus.SOSPECHOSO]
 
     @property
     def verified(self) -> list[ClaimVerification]:
-        """Afirmaciones cuyas cifras y siglas sí están en la página citada."""
+        """Afirmaciones cuyas cifras y siglas sí están en el paper."""
         return [c for c in self.claims if c.status == VerificationStatus.VERIFICADO]
 
     @property
@@ -75,62 +71,24 @@ class VerificationResult:
         return not self.suspicious
 
 
-def _variants(token: str) -> set[str]:
-    """Formas en que la misma cifra puede aparecer escrita.
+def verify_claim(item: str, sourced: SourcedItem, paper_text: str) -> ClaimVerification:
+    """Contrasta un dato contra el texto completo del paper.
 
-    El modelo escribe "7.200" donde el paper pone "7,200": es la misma cifra
-    y sin contemplarlo saldría como inventada. Se generan variantes del token
-    en vez de reescribir el texto fuente, porque tocar la fuente rompía casos
-    reales: en las tablas de un PDF las cifras salen pegadas ("3.722.59" son
-    3.72 y 2.59), y ahí cualquier regla de separador de millar corrompe el
-    número y acusa de inventado un dato que sí estaba.
+    Se comprueba contra el paper entero y no contra las páginas que el dato
+    cita, y eso es deliberado: desde que el Extractor elige como cita las
+    páginas que contienen el dato, comprobarlo contra ellas sería circular --
+    saldría verificado siempre, por construcción.
+
+    Contra el documento completo la pregunta sigue teniendo respuesta útil y es
+    más difícil de aprobar por accidente: una cifra que no aparece en ninguna
+    página no la sacó de ahí el modelo, se la inventó.
     """
-    minusculas = token.lower()
-    variantes = {minusculas}
-    if "," in minusculas:
-        variantes.add(minusculas.replace(",", "."))
-    if "." in minusculas:
-        variantes.add(minusculas.replace(".", ","))
-    return variantes
-
-
-def _appears_in(token: str, source_text: str) -> bool:
-    """True si el token, en alguna de sus formas, está en el texto fuente."""
-    fuente = source_text.lower()
-    return any(variante in fuente for variante in _variants(token))
-
-
-def extract_checkable(texto: str) -> tuple[str, ...]:
-    """Cifras y siglas de una afirmación, que es lo único comprobable sin LLM.
-
-    Se ignoran a propósito las palabras corrientes: una afirmación en prosa
-    no se puede contrastar contra el texto fuente comparando cadenas, y
-    fingir que sí daría una falsa sensación de verificación.
-    """
-    tokens: list[str] = []
-    for encontrado in _NUMERO.findall(texto) + _SIGLA.findall(texto):
-        limpio = encontrado.strip(".,;:")
-        if len(limpio) < _MIN_TOKEN_LENGTH or limpio.upper() in _RUIDO:
-            continue
-        if limpio not in tokens:
-            tokens.append(limpio)
-    return tuple(tokens)
-
-
-def verify_claim(item: str, sourced: SourcedItem, source_text: str) -> ClaimVerification:
-    """Contrasta un dato contra el texto de la página que dice citar.
-
-    Marca `SOSPECHOSO` solo cuando una cifra o sigla concreta **no** está en
-    la página: es preferible dejar pasar una alucinación en prosa a señalar
-    como inventado algo que sí estaba. Un verificador que grita sin motivo se
-    acaba ignorando, y entonces no sirve para nada.
-    """
-    if not source_text.strip():
+    if not paper_text.strip():
         return ClaimVerification(
             item=item,
             status=VerificationStatus.SOSPECHOSO,
-            page=sourced.page,
-            justification=f"La página {sourced.page} no tiene texto indexado que respalde el dato.",
+            pages=sourced.pages,
+            justification="No hay texto indexado del paper contra el que contrastar.",
         )
 
     tokens = extract_checkable(sourced.value)
@@ -138,26 +96,27 @@ def verify_claim(item: str, sourced: SourcedItem, source_text: str) -> ClaimVeri
         return ClaimVerification(
             item=item,
             status=VerificationStatus.NO_VERIFICABLE,
-            page=sourced.page,
+            pages=sourced.pages,
             justification="La afirmación no contiene cifras ni siglas que contrastar.",
         )
 
-    faltan = tuple(t for t in tokens if not _appears_in(t, source_text))
+    faltan = tuple(t for t in tokens if not appears_in(t, paper_text))
 
     if faltan:
         return ClaimVerification(
             item=item,
             status=VerificationStatus.SOSPECHOSO,
-            page=sourced.page,
-            justification=f"No aparecen en la página {sourced.page}: {', '.join(faltan)}.",
+            pages=sourced.pages,
+            justification=f"No aparecen en ninguna página del paper: {', '.join(faltan)}.",
             unsupported=faltan,
         )
 
+    citadas = ", ".join(str(p) for p in sourced.pages)
     return ClaimVerification(
         item=item,
         status=VerificationStatus.VERIFICADO,
-        page=sourced.page,
-        justification=f"Las {len(tokens)} cifras y siglas del dato están en la página {sourced.page}.",
+        pages=sourced.pages,
+        justification=f"Las {len(tokens)} cifras y siglas del dato están en el paper (pág. {citadas}).",
     )
 
 
@@ -184,20 +143,39 @@ def _sourced_items(extraction: ExtractionResult) -> list[tuple[str, SourcedItem]
     return items
 
 
+def _whole_paper_text(vector_store, paper_id: str) -> str:
+    """Todo el texto indexado del paper, bibliografía incluida.
+
+    Se incluyen las referencias a propósito: aquí no se busca qué página
+    respalda un dato, sino si la cifra existe en el documento. Una que solo
+    apareciera en la bibliografía tampoco sería inventada.
+    """
+    chunks = vector_store.get_by_pages(
+        paper_id, list(range(1, _MAX_PAGES + 1)), include_references=True
+    )
+    return "\n".join(chunk.text for chunk in chunks)
+
+
 def run_verifier(state: GraphState, vector_store) -> dict:
     """Último nodo del grafo: contrasta el informe contra el texto del paper.
 
-    Necesita el store porque es el único que puede releer la página citada,
-    así que llega por `partial` igual que el Extractor. No llama al LLM: un
-    verificador que preguntase a un modelo si otro modelo alucinó tendría el
-    mismo problema que quiere resolver.
+    Necesita el store porque es el único que puede releer el paper, así que
+    llega por `partial` igual que el Extractor. No llama al LLM: un verificador
+    que preguntase a un modelo si otro modelo alucinó tendría el mismo problema
+    que quiere resolver.
     """
     extraction: ExtractionResult = state["extraction"]
     resultado = VerificationResult(paper_id=extraction.paper_id)
 
-    for campo, sourced in _sourced_items(extraction):
-        chunks = vector_store.get_by_pages(extraction.paper_id, [sourced.page])
-        texto = "\n".join(chunk.text for chunk in chunks)
-        resultado.claims.append(verify_claim(campo, sourced, texto))
+    items = _sourced_items(extraction)
+    if not items:
+        return {"verification": resultado}
+
+    # Un solo barrido del paper para todas las afirmaciones: la alternativa
+    # era releerlo entero una vez por dato.
+    paper_text = _whole_paper_text(vector_store, extraction.paper_id)
+
+    for campo, sourced in items:
+        resultado.claims.append(verify_claim(campo, sourced, paper_text))
 
     return {"verification": resultado}

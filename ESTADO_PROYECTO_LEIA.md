@@ -300,7 +300,7 @@ leia/
 └── .github/workflows/tests.yml  # CI: la suite en cada push y PR
 ```
 
-**239 tests en verde**, todos offline y sin necesidad de API key.
+**254 tests en verde**, todos offline y sin necesidad de API key.
 
 ### 4.2 Decisiones cerradas
 
@@ -475,7 +475,7 @@ Es lo que el Verificador encontró: `metrics` citaba la página 6 y diez de sus 
 
 **Por qué importa más de lo que parece**: la promesa central del proyecto es "respuesta citada y verificable a nivel de página". Una cita que apunta a la página equivocada no es un detalle estético — invalida justo lo que distingue a este sistema de preguntarle al modelo a pelo.
 
-**Arreglo propuesto, pendiente de decidir**: que `SourcedItem` guarde todas las páginas que respaldan el dato (`pages: tuple[int, ...]`) en vez de una sola, manteniendo `page` como la principal para el informe. Toca `extractor.py`, `rigor.py`, `summarizer.py` y `verifier.py`, así que es una decisión de diseño, no un parche.
+**Arreglado** (2026-09-02). Ver sección 4.11.
 
 **Mérito de la infraestructura**: este fallo llevaba ahí desde el Sprint 2 y ninguna de las evaluaciones anteriores lo vio. Las métricas de página miran si la página recuperada es *una de las esperadas*, y la 6 lo era. Hizo falta el Verificador —que contrasta el contenido concreto contra el texto— para encontrarlo.
 
@@ -490,13 +490,41 @@ De paso, dos arreglos de robustez que salieron al ejecutar:
 - **Límite por minuto, no solo diario.** El tier gratuito corta a 8.000 tokens/minuto y una tanda de evaluación lo supera de largo, dejándola a medias. `GroqClient` ahora se construye con `max_retries=5`: el SDK respeta la cabecera `Retry-After`, así que reintentar es esperar lo que la propia API pide.
 - **`evals.cli` recorría todos los datasets.** Con QASPER cargado, una ejecución tocaba los 51. Añadido `--dataset` para filtrar, y `--out` ahora solo se respeta con un dataset, porque con varios se pisaba a sí mismo.
 
-### 4.11 Lo pendiente
+### 4.11 Arreglo de la cita multipágina
+
+`SourcedItem` guarda ahora `pages: tuple[int, ...]` — las páginas cuyo texto contiene de verdad las cifras y siglas del dato — y `page` pasa a ser una propiedad derivada (la primera) para lo que necesita una sola.
+
+**La decisión de fondo no era el modelo de datos, era qué significa la cita.** Había tres opciones y dos eran trampas:
+
+| Qué significa la página citada | Problema |
+|---|---|
+| El fragmento más relevante (lo de antes) | Una respuesta que mezcla páginas señala una que no contiene el dato |
+| Todas las páginas recuperadas | Con `top_k=8` lista 8 de 11 páginas: técnicamente cierto, inútil como referencia. **Y deja al Verificador sin dientes**: encontraría cualquier cifra en alguna de las ocho |
+| **Las páginas cuyo texto respalda el dato** | La elegida. Correcta y estrecha |
+
+**Consecuencia que obligó a rediseñar el Verificador.** Si el Extractor elige como cita las páginas que contienen el dato, comprobar el dato *contra esas páginas* es circular: sale verificado siempre, por construcción. El Verificador pasa a contrastar contra el **paper completo**, incluida la bibliografía. La pregunta cambia de "¿está en la página que cita?" a "¿está esta cifra en alguna parte del documento?", que no es circular y además es más exigente: una cifra que no aparece en ninguna página no la sacó de ahí el modelo, se la inventó.
+
+**Módulo nuevo `src/agents/evidence.py`.** La lógica léxica (qué es comprobable, cómo se compara, qué páginas respaldan) vivía dentro del Verificador y ahora la necesitan los dos agentes. Que el Extractor importara del Verificador — el primer nodo del grafo dependiendo del último — habría sido una dependencia al revés.
+
+**Refinamiento que salió al probarlo**: al principio bastaba con que una página contuviera *cualquier* token del dato, y `MAE` aparece en media docena de páginas, así que casi todas parecían respaldarlo. Ahora **las cifras mandan sobre las siglas**: una sigla solo decide cuando la respuesta no tiene ningún número. Las siglas con dígito (`C3VD`, `RTX`) cuentan como cifras, porque son nombres propios y no etiquetas de categoría.
+
+**Verificado contra el caso real que lo destapó**, sin gastar cuota, porque la selección de páginas es determinista y no llama al LLM:
+
+```
+ANTES  [pág. 6]        <- diez de sus cifras estaban en la 7
+AHORA  [págs. 6, 7]    <- las dos que contienen datos citados
+```
+
+Queda pendiente verlo en una ejecución completa de `--analyze`: se agotó la cuota diaria justo al terminar.
+
+### 4.12 Lo pendiente
 
 Del Sprint 3 ya no queda nada bloqueante. Lo que sigue abierto:
 
-1. **Decidir el arreglo de la cita multipágina** (ver 4.9). Es lo más importante que queda: afecta a la promesa central del proyecto.
+1. **Ver el arreglo de las citas en una ejecución real de `--analyze`** (ver 4.11). La lógica está verificada contra los datos reales, pero no se ha visto el informe entero.
 2. **Repetir `faithfulness`** con el bug 17 corregido; la tanda buena no llegó a ejecutarse.
-3. **Ampliar QASPER a los 281 papers** si se quiere una medida de alucinación con los 60 negativos en vez de con 9. Ingestar es gratis (solo embeddings locales); evaluarlos son 60 llamadas.
+3. **Reejecutar la eval end-to-end**: con las citas corregidas, el `page_hit_rate` del dataset dorado debería moverse — y no está claro en qué dirección, porque ahora un caso puede citar varias páginas.
+4. **Ampliar QASPER a los 281 papers** si se quiere una medida de alucinación con los 60 negativos en vez de con 9. Ingestar es gratis (solo embeddings locales); evaluarlos son 60 llamadas.
 
 **Descartado, con motivo:**
 

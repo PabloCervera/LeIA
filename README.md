@@ -64,7 +64,8 @@ leia/
 │   │   ├── extractor.py      # SourcedItem, ExtractionResult — 9 consultas al RAG
 │   │   ├── rigor.py          # Checklist de reproducibilidad (función pura)
 │   │   ├── summarizer.py     # Informe final sin LLM (cero riesgo de alucinación)
-│   │   ├── verifier.py       # Contrasta cada dato contra su página (sin LLM)
+│   │   ├── evidence.py       # Qué es contrastable y en qué páginas aparece
+│   │   ├── verifier.py       # Busca cifras que no estén en el paper (sin LLM)
 │   │   └── orchestrator.py   # build_graph() / run() con LangGraph
 │   ├── config.py              # GROQ_API_KEY, GROQ_MODEL, etc. — única fuente de verdad
 │   └── ingest_cli.py           # CLI: --pdf, --ask, --analyze
@@ -172,7 +173,8 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 - **El prompt de sistema de `qa.py` prohíbe explícitamente responder fuera del contexto recuperado**, y devuelve `NO_CONTEXT_MESSAGE` sin llamar al LLM cuando no hay ningún chunk relevante — evita una llamada cara que se sabe de antemano que no puede responder bien. Es la primera capa de fiabilidad del proyecto; el Agente Verificador del Sprint 3 añadirá una segunda capa (comprobación explícita de que cada frase de una respuesta está respaldada por el texto fuente).
 - **La bibliografía se etiqueta, no se borra**: el `Chunker` marca cada fragmento como `body` o `references`, y las búsquedas excluyen las referencias por defecto. Medido, ocupaban el 30% de los fragmentos recuperados y ninguna pregunta sobre el contenido se responde con la lista de referencias; filtrarlas subió el acierto de página del 69% al 77%. Se pueden consultar igualmente con `include_references=True`, que es lo que hace falta para preguntar de dónde sale un dato.
 - **Las fuentes devueltas al usuario salen siempre de los chunks recuperados, nunca de lo que "dice" el LLM que citó** — así el usuario puede verificar independientemente de si el modelo referenció bien sus propias fuentes.
-- **El Verificador no usa LLM**: contrasta las cifras y siglas de cada dato contra el texto de la página que cita. Preguntarle a un modelo si otro modelo ha alucinado tendría el mismo problema que se quiere resolver. Solo señala cuando una cifra concreta *no* aparece, y distingue "no verificable" de "correcto": un verificador que grita sin motivo se acaba ignorando.
+- **Se citan las páginas que contienen el dato, no la del fragmento mejor puntuado.** Una respuesta sintetiza varios fragmentos que pueden venir de páginas distintas; citar solo la primera mandaba al usuario a una página donde el dato no estaba. Ahora se comprueba en cuáles aparecen de verdad sus cifras y siglas, y se citan esas.
+- **El Verificador no usa LLM, y no comprueba la página citada sino el paper entero.** Preguntarle a un modelo si otro modelo ha alucinado tendría el mismo problema que se quiere resolver. Y contrastar contra la página que el propio sistema eligió *porque* contenía el dato sería circular: la pregunta útil es si la cifra existe en alguna parte del documento. Distingue "no verificable" de "correcto": un verificador que grita sin motivo se acaba ignorando.
 
 ## Limitaciones conocidas
 
@@ -180,7 +182,7 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 - **El Verificador solo comprueba lo léxico**: cifras y siglas contra la página citada. No valida afirmaciones en prosa — eso es `faithfulness` de Ragas, que está montado (con nuestro propio Groq como juez) pero aún no ejecutado contra papers reales. Y cuando se ejecute, hay que leerlo sabiendo que el juez es el mismo modelo que genera la respuesta: sirve para comparar configuraciones, no como nota absoluta.
 - La evaluación existe pero está a medias: hay línea base y experimentos, falta la puntuación semántica con Ragas y el Verificador. Hoy las respuestas se puntúan por página y por palabras clave, lo que detecta una respuesta errónea pero no verifica que sea completa.
 - **La calidad del informe depende de la recuperación**: el RAG puede no traer la sección de método y el checklist lo marca como no reportado. Una ausencia puede ser del recuperador y no del paper.
-- **La cita de página apunta al primer fragmento recuperado, no a todos.** Cuando una respuesta sintetiza varias páginas, la cita señala solo una — y puede no ser la que contiene el dato concreto. Lo destapó el Verificador midiendo, y es lo próximo a arreglar.
+- **La cita solo cubre lo que se puede comprobar léxicamente.** Las páginas que se citan son aquellas cuyo texto contiene las cifras y siglas del dato; una afirmación en prosa, sin nada contrastable, cae al criterio antiguo (el fragmento más relevante) y puede señalar de más.
 - **El Agente Rigor decide `CUMPLE` vs `PARCIAL` por longitud de la respuesta**, una heurística sin validar más allá del primer paper real. La solución estable es salida estructurada validada (Sprint 5).
 - **La cuota gratuita de Groq son 200.000 tokens/día y cada evaluación completa consume ~1/6.** Condiciona cuántos experimentos caben en un día y cómo se montará el CI.
 - `--analyze` cuesta 9 consultas al RAG y 9 llamadas al LLM por paper — una por campo. Agrupar campos en menos llamadas está pendiente de valorar.

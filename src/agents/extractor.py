@@ -5,6 +5,7 @@ Agente Extractor: nodo de LangGraph que rellena state["extraction"].
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from src.agents.evidence import supporting_pages
 from src.rag.qa import Answer, answer_question, is_refusal
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
@@ -12,13 +13,29 @@ if TYPE_CHECKING:
 
 @dataclass
 class SourcedItem:
-    """Un dato extraído junto con la página de la que proviene.
+    """Un dato extraído junto con las páginas que lo respaldan.
 
-    Mismo patrón que Source en rag/qa.py: la página no es lo que el LLM
-    "dice" que citó, sino la página real del chunk recuperado por el store.
+    Mismo patrón que Source en rag/qa.py: las páginas no son las que el LLM
+    "dice" que citó, sino aquellas cuyo texto contiene de verdad las cifras y
+    siglas del dato.
+
+    Guarda `pages` y no una sola página porque una respuesta sintetiza varios
+    fragmentos recuperados, que pueden venir de páginas distintas. Citar solo
+    la del fragmento más relevante hacía que el informe señalase una página
+    que no contenía el dato -- y ahí se cae la promesa de verificabilidad.
     """
+
     value: str
-    page: int
+    pages: tuple[int, ...]
+
+    @property
+    def page(self) -> int:
+        """Página principal: la primera que respalda el dato.
+
+        Existe para lo que necesita una sola página (una línea de informe, una
+        consulta al store). `pages` sigue siendo la verdad.
+        """
+        return self.pages[0] if self.pages else 0
 
 
 @dataclass
@@ -54,19 +71,45 @@ _QUESTIONS = {
     "compute_infrastructure": "¿Qué infraestructura de cómputo (GPU, CPU, cluster) se usó para los experimentos, si se menciona?",
 }
 
-def _first_source(answer: Answer) -> SourcedItem | None:
+def _first_source(answer: Answer, vector_store=None, paper_id: str = "") -> SourcedItem | None:
     """Convierte una Answer de qa.py en un SourcedItem.
 
-    Usa la primera fuente (la más relevante, porque store.query() devuelve
-    ordenado por score) como página de origen. Si no hay fuentes -- caso
-    NO_CONTEXT_MESSAGE, ver qa.py -- no hay nada que extraer: None.
-    Una negativa explícita del modelo se trata igual: None, no un dato.
+    Si no hay fuentes -- caso NO_CONTEXT_MESSAGE, ver qa.py -- no hay nada que
+    extraer: None. Una negativa explícita del modelo se trata igual.
+
+    Con `vector_store` se comprueba cuáles de las páginas recuperadas contienen
+    de verdad las cifras y siglas de la respuesta, y se citan esas. Sin él, o
+    cuando la respuesta es prosa sin nada comprobable, se cae al criterio
+    anterior: la página del fragmento más relevante, que es la mejor conjetura
+    disponible.
     """
     if not answer.sources:
         return None
     if is_refusal(answer.answer):
         return None
-    return SourcedItem(value=answer.answer, page=answer.sources[0].page)
+
+    principal = (answer.sources[0].page,)
+    if vector_store is None:
+        return SourcedItem(value=answer.answer, pages=principal)
+
+    candidatas = sorted({source.page for source in answer.sources})
+    texto_por_pagina = _page_texts(vector_store, paper_id, candidatas)
+    respaldan = supporting_pages(answer.answer, texto_por_pagina)
+
+    return SourcedItem(value=answer.answer, pages=respaldan or principal)
+
+
+def _page_texts(vector_store, paper_id: str, pages: list[int]) -> dict[int, str]:
+    """Texto completo de cada página, agrupando sus fragmentos.
+
+    Se relee del store en vez de usar `answer.sources` porque allí el texto
+    viene recortado a un extracto de 180 caracteres, y una cifra puede quedar
+    fuera del recorte. Es una consulta por metadatos: ni embeddings ni LLM.
+    """
+    textos: dict[int, str] = {}
+    for chunk in vector_store.get_by_pages(paper_id, pages):
+        textos[chunk.page] = textos.get(chunk.page, "") + "\n" + chunk.text
+    return textos
 
 
 def _extract_single_fields(paper_id: str, store, llm) -> dict[str, SourcedItem | None]:
@@ -74,7 +117,7 @@ def _extract_single_fields(paper_id: str, store, llm) -> dict[str, SourcedItem |
     results: dict[str, SourcedItem | None] = {}
     for field_name, question in _QUESTIONS.items():
         answer = answer_question(question, paper_id=paper_id, store=store, llm=llm)
-        results[field_name] = _first_source(answer)
+        results[field_name] = _first_source(answer, store, paper_id)
     return results
 
 
@@ -86,7 +129,7 @@ def _extract_metrics(paper_id: str, store, llm) -> list[SourcedItem]:
         "¿Qué métricas de evaluación reporta el paper y con qué valores?",
         paper_id=paper_id, store=store, llm=llm,
     )
-    item = _first_source(answer)
+    item = _first_source(answer, store, paper_id)
     return [item] if item else []
 
 
@@ -97,7 +140,7 @@ def _extract_results(paper_id: str, store, llm) -> list[SourcedItem]:
         "¿Cuáles son los resultados o conclusiones principales del paper?",
         paper_id=paper_id, store=store, llm=llm,
     )
-    item = _first_source(answer)
+    item = _first_source(answer, store, paper_id)
     return [item] if item else []
 
 def _extract_hyperparameters(paper_id: str, store, llm) -> list[SourcedItem]:
@@ -107,7 +150,7 @@ def _extract_hyperparameters(paper_id: str, store, llm) -> list[SourcedItem]:
         "¿Qué hiperparámetros usa el paper (learning rate, batch size, épocas, etc.) y con qué valores?",
         paper_id=paper_id, store=store, llm=llm,
     )
-    item = _first_source(answer)
+    item = _first_source(answer, store, paper_id)
     return [item] if item else []
 
 def run_extractor(state: GraphState, vector_store, llm) -> dict:

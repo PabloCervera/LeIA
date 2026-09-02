@@ -70,9 +70,9 @@ def test_run_summarizer_propagates_the_paper_id() -> None:
 
 def test_overview_uses_the_three_narrative_fields() -> None:
     extraction = make_extraction(
-        research_question=SourcedItem(value="¿Funciona X?", page=1),
-        methodology=SourcedItem(value="SLAM monocular", page=2),
-        dataset=SourcedItem(value="Hamlyn", page=3),
+        research_question=SourcedItem(value="¿Funciona X?", pages=(1,)),
+        methodology=SourcedItem(value="SLAM monocular", pages=(2,)),
+        dataset=SourcedItem(value="Hamlyn", pages=(3,)),
     )
 
     overview = summarize(extraction, make_evaluation({})).overview
@@ -90,7 +90,7 @@ def test_overview_falls_back_to_a_neutral_phrase_for_missing_fields() -> None:
 
 
 def test_overview_never_mentions_metrics_or_results_it_only_uses_extraction() -> None:
-    extraction = make_extraction(metrics=[SourcedItem(value="accuracy 0.99", page=4)])
+    extraction = make_extraction(metrics=[SourcedItem(value="accuracy 0.99", pages=(4,))])
 
     assert "accuracy" not in summarize(extraction, make_evaluation({})).overview
 
@@ -138,10 +138,10 @@ def test_no_aplica_items_appear_in_neither_list() -> None:
 
 def test_citations_flatten_single_fields_and_list_fields_skipping_the_nones() -> None:
     extraction = make_extraction(
-        research_question=SourcedItem(value="pregunta", page=1),
-        dataset=SourcedItem(value="dataset", page=2),
-        metrics=[SourcedItem(value="accuracy", page=3)],
-        hyperparameters=[SourcedItem(value="lr 1e-4", page=4)],
+        research_question=SourcedItem(value="pregunta", pages=(1,)),
+        dataset=SourcedItem(value="dataset", pages=(2,)),
+        metrics=[SourcedItem(value="accuracy", pages=(3,))],
+        hyperparameters=[SourcedItem(value="lr 1e-4", pages=(4,))],
     )
 
     citations = summarize(extraction, make_evaluation({})).citations
@@ -162,8 +162,8 @@ def test_citations_are_not_deduplicated_by_page_documented_todo() -> None:
     """Dos campos citando la misma página aparecen dos veces: comportamiento
     conocido y aceptado por ahora (ver TODO en _build_citations)."""
     extraction = make_extraction(
-        research_question=SourcedItem(value="pregunta", page=1),
-        methodology=SourcedItem(value="metodología", page=1),
+        research_question=SourcedItem(value="pregunta", pages=(1,)),
+        methodology=SourcedItem(value="metodología", pages=(1,)),
     )
 
     assert [c.page for c in summarize(extraction, make_evaluation({})).citations] == [1, 1]

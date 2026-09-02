@@ -24,6 +24,7 @@ class FakeStore:
     def __init__(self, chunks: list[RetrievedChunk] | None = None):
         self._chunks = chunks if chunks is not None else []
         self.query_calls: list[dict] = []
+        self.page_calls: list[tuple] = []
 
     def query(
         self,
@@ -42,6 +43,11 @@ class FakeStore:
             }
         )
         return self._chunks
+
+    def get_by_pages(self, paper_id: str, pages, include_references: bool = False):
+        """El Extractor la usa para ver qué páginas respaldan de verdad el dato."""
+        self.page_calls.append((paper_id, tuple(pages)))
+        return [c for c in self._chunks if c.page in set(pages)]
 
 
 class FakeLLM:
@@ -83,7 +89,7 @@ def test_first_source_uses_the_first_source_because_query_returns_sorted_by_scor
 
     item = _first_source(answer)
 
-    assert item == SourcedItem(value="texto de la respuesta", page=4)
+    assert item == SourcedItem(value="texto de la respuesta", pages=(4,))
 
 
 def test_first_source_takes_the_page_from_the_chunk_not_from_the_llm_text() -> None:
@@ -142,10 +148,10 @@ def test_run_extractor_fills_every_field_when_the_store_has_content() -> None:
 
     assert extraction.paper_id == "paper-a"
     for field_name in _QUESTIONS:
-        assert getattr(extraction, field_name) == SourcedItem(value="un valor", page=6)
-    assert extraction.metrics == [SourcedItem(value="un valor", page=6)]
-    assert extraction.results == [SourcedItem(value="un valor", page=6)]
-    assert extraction.hyperparameters == [SourcedItem(value="un valor", page=6)]
+        assert getattr(extraction, field_name) == SourcedItem(value="un valor", pages=(6,))
+    assert extraction.metrics == [SourcedItem(value="un valor", pages=(6,))]
+    assert extraction.results == [SourcedItem(value="un valor", pages=(6,))]
+    assert extraction.hyperparameters == [SourcedItem(value="un valor", pages=(6,))]
 
 
 def test_run_extractor_without_context_leaves_everything_empty_and_never_calls_the_llm() -> None:

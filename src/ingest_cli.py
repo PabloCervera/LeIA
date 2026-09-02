@@ -96,9 +96,23 @@ def _clean_answer(texto: str) -> str:
     return " ".join(texto.split())
 
 
-def _print_field(etiqueta: str, valor: str, pagina: int | None, ancho: int) -> None:
-    """Imprime una línea del informe: campo, valor recortado y página."""
-    cita = f"  [pág. {pagina}]" if pagina else ""
+def _cita(paginas) -> str:
+    """Texto de la cita: todas las páginas que respaldan el dato.
+
+    Se enseñan todas y no solo la primera porque una respuesta que mezcla
+    varias páginas citando una sola manda al usuario a un sitio donde el dato
+    no está, y ahí se cae la promesa de verificabilidad.
+    """
+    paginas = [p for p in (paginas or ()) if p]
+    if not paginas:
+        return ""
+    etiqueta = "pág." if len(paginas) == 1 else "págs."
+    return f"  [{etiqueta} {', '.join(str(p) for p in paginas)}]"
+
+
+def _print_field(etiqueta: str, valor: str, paginas, ancho: int) -> None:
+    """Imprime una línea del informe: campo, valor recortado y páginas."""
+    cita = _cita(paginas)
     relleno = "." * max(2, ancho + 2 - len(etiqueta))
     print(f"  {etiqueta} {relleno} {_shorten(_clean_answer(valor), 62)}{cita}")
 
@@ -155,7 +169,7 @@ def print_report(paper_id: str, extraction, evaluation, summary, verification=No
     for campo in ("research_question", "methodology", "dataset"):
         item = getattr(extraction, campo, None)
         valor = _clean_answer(item.value) if item else "no especificado en el paper"
-        _print_field(_ETIQUETAS[campo], valor, item.page if item else None, ancho)
+        _print_field(_ETIQUETAS[campo], valor, item.pages if item else (), ancho)
 
     print("\nREPRODUCIBILIDAD\n")
     for evaluado in evaluation.items:
@@ -163,7 +177,7 @@ def print_report(paper_id: str, extraction, evaluation, summary, verification=No
         simbolo = _SIMBOLO.get(evaluado.status.value, " ")
         relleno = "." * max(2, ancho + 2 - len(etiqueta))
         texto = _shorten(_clean_answer(evaluado.justification), 56)
-        cita = f"  [pág. {evaluado.page}]" if evaluado.page else ""
+        cita = _cita(evaluado.pages)
         print(f"  {simbolo} {etiqueta} {relleno} {texto}{cita}")
 
     cumple = sum(1 for i in evaluation.items if i.status.value == "cumple")
@@ -171,7 +185,7 @@ def print_report(paper_id: str, extraction, evaluation, summary, verification=No
     print(f"\n  {cumple} de {aplican} criterios cumplidos   (+ cumple  ~ parcial  - no cumple)")
 
     if summary.citations:
-        paginas = sorted({c.page for c in summary.citations})
+        paginas = sorted({p for c in summary.citations for p in c.pages})
         print(f"\n  Páginas citadas: {', '.join(str(p) for p in paginas)}")
 
     if verification is not None:

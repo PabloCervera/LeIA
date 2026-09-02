@@ -59,7 +59,7 @@ def evaluate(**overrides) -> EvaluationResult:
 
 def with_experiments(**overrides) -> EvaluationResult:
     """metrics no vacío = el paper tiene componente empírico (ver _has_experiments)."""
-    overrides.setdefault("metrics", [SourcedItem(value=LONG_VALUE, page=5)])
+    overrides.setdefault("metrics", [SourcedItem(value=LONG_VALUE, pages=(5,))])
     return evaluate(**overrides)
 
 
@@ -71,11 +71,11 @@ def test_has_experiments_is_false_without_metrics_nor_results() -> None:
 
 
 def test_has_experiments_is_true_with_only_metrics() -> None:
-    assert _has_experiments(make_extraction(metrics=[SourcedItem(value="acc 0.9", page=1)])) is True
+    assert _has_experiments(make_extraction(metrics=[SourcedItem(value="acc 0.9", pages=(1,))])) is True
 
 
 def test_has_experiments_is_true_with_only_results() -> None:
-    assert _has_experiments(make_extraction(results=[SourcedItem(value="mejora un 3%", page=1)])) is True
+    assert _has_experiments(make_extraction(results=[SourcedItem(value="mejora un 3%", pages=(1,))])) is True
 
 
 # --- forma del resultado -----------------------------------------------------
@@ -102,7 +102,7 @@ def test_run_rigor_propagates_the_paper_id_of_the_extraction() -> None:
 
 
 def test_a_substantial_value_is_cumple_and_keeps_its_page() -> None:
-    evaluation = with_experiments(dataset=SourcedItem(value=LONG_VALUE, page=7))
+    evaluation = with_experiments(dataset=SourcedItem(value=LONG_VALUE, pages=(7,)))
 
     item = next(i for i in evaluation.items if i.item == "dataset")
     assert item.status == ChecklistStatus.CUMPLE
@@ -111,7 +111,7 @@ def test_a_substantial_value_is_cumple_and_keeps_its_page() -> None:
 
 
 def test_a_short_value_is_parcial_because_it_reads_as_vague() -> None:
-    evaluation = with_experiments(dataset=SourcedItem(value=SHORT_VALUE, page=7))
+    evaluation = with_experiments(dataset=SourcedItem(value=SHORT_VALUE, pages=(7,)))
 
     item = next(i for i in evaluation.items if i.item == "dataset")
     assert item.status == ChecklistStatus.PARCIAL
@@ -166,7 +166,7 @@ def test_an_empty_list_field_is_no_cumple_never_no_aplica() -> None:
 
 def test_a_list_field_joins_every_value_and_cites_the_first_page() -> None:
     evaluation = evaluate(
-        metrics=[SourcedItem(value="accuracy 0.91", page=4), SourcedItem(value="F1 0.88", page=6)]
+        metrics=[SourcedItem(value="accuracy 0.91", pages=(4,)), SourcedItem(value="F1 0.88", pages=(6,))]
     )
 
     item = next(i for i in evaluation.items if i.item == "metrics")
@@ -176,6 +176,6 @@ def test_a_list_field_joins_every_value_and_cites_the_first_page() -> None:
 
 
 def test_a_short_list_value_is_still_cumple_the_threshold_only_applies_to_single_fields() -> None:
-    evaluation = evaluate(metrics=[SourcedItem(value="F1 0.88", page=4)])
+    evaluation = evaluate(metrics=[SourcedItem(value="F1 0.88", pages=(4,))])
 
     assert status_of(evaluation, "metrics") == ChecklistStatus.CUMPLE
