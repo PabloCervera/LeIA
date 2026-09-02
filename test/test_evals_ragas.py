@@ -285,3 +285,23 @@ def test_build_judge_points_both_metrics_at_our_own_infrastructure() -> None:
     assert isinstance(faithfulness.llm, GroqRagasLLM)
     assert isinstance(relevancy.llm, GroqRagasLLM)
     assert isinstance(relevancy.embeddings, LocalRagasEmbeddings)
+
+
+def test_the_judge_honours_the_number_of_generations_ragas_asks_for() -> None:
+    """`response_relevancy` pide varias y promedia. Devolver solo una no da
+    error pero deja la métrica apoyada en una sola muestra."""
+    from evals.ragas_llm import GroqRagasLLM
+
+    cliente = FakeGroq()
+    resultado = GroqRagasLLM(cliente).generate_text(FakePrompt(), n=3)
+
+    assert len(resultado.generations[0]) == 3
+    assert len(cliente.chat_calls) == 3
+
+
+def test_the_judge_always_returns_at_least_one_generation() -> None:
+    from evals.ragas_llm import GroqRagasLLM
+
+    resultado = GroqRagasLLM(FakeGroq()).generate_text(FakePrompt(), n=0)
+
+    assert len(resultado.generations[0]) == 1

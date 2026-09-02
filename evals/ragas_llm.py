@@ -10,11 +10,12 @@ try:
     from langchain_core.outputs import Generation, LLMResult
     from ragas.embeddings.base import BaseRagasEmbeddings
     from ragas.llms.base import BaseRagasLLM
+    from ragas.run_config import RunConfig
 
     _BASE_LLM = BaseRagasLLM
     _BASE_EMBEDDINGS = BaseRagasEmbeddings
 except ImportError:  # pragma: no cover - depende de una dependencia opcional
-    Generation = LLMResult = None
+    Generation = LLMResult = RunConfig = None
     _BASE_LLM = _BASE_EMBEDDINGS = object
 
 
@@ -36,16 +37,30 @@ class GroqRagasLLM(_BASE_LLM):
         """
         self.client = client
         self.temperature = temperature
+        # BaseRagasLLM es un dataclass y estos tres campos no tienen valor por
+        # defecto útil: al no llamar a su __init__, hay que ponerlos a mano o
+        # Ragas revienta a mitad de la primera métrica.
+        self.run_config = RunConfig()
+        self.multiple_completion_supported = False
+        self.cache = None
 
     def generate_text(
         self, prompt, n: int = 1, temperature: float | None = None, stop=None, callbacks=None
     ):
-        """Manda el prompt de Ragas a Groq y devuelve su formato de resultado."""
-        texto = self.client.chat(
-            [{"role": "user", "content": prompt.to_string()}],
-            temperature=self.temperature if temperature is None else temperature,
-        )
-        return LLMResult(generations=[[Generation(text=texto)]])
+        """Manda el prompt de Ragas a Groq y devuelve su formato de resultado.
+
+        Respeta `n`: `response_relevancy` pide varias generaciones y promedia
+        entre ellas. Devolver solo una no da error, pero deja la métrica
+        apoyada en una única muestra, que es justo lo que trataba de evitar.
+        Cuesta n llamadas, así que se nota en la cuota.
+        """
+        mensajes = [{"role": "user", "content": prompt.to_string()}]
+        elegida = self.temperature if temperature is None else temperature
+        generaciones = [
+            Generation(text=self.client.chat(mensajes, temperature=elegida))
+            for _ in range(max(1, n))
+        ]
+        return LLMResult(generations=[generaciones])
 
     async def agenerate_text(
         self, prompt, n: int = 1, temperature: float | None = None, stop=None, callbacks=None

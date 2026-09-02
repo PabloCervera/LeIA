@@ -75,16 +75,29 @@ class VerificationResult:
         return not self.suspicious
 
 
-def _normalize(texto: str) -> str:
-    """Deja el texto comparable entre idiomas y formatos numéricos.
+def _variants(token: str) -> set[str]:
+    """Formas en que la misma cifra puede aparecer escrita.
 
-    Quita los separadores de millar y unifica la coma decimal con el punto:
-    el modelo escribe "7.200" o "7,200" donde el paper pone "7,200", y sin
-    esto cada diferencia de formato saldría como una cifra inventada.
+    El modelo escribe "7.200" donde el paper pone "7,200": es la misma cifra
+    y sin contemplarlo saldría como inventada. Se generan variantes del token
+    en vez de reescribir el texto fuente, porque tocar la fuente rompía casos
+    reales: en las tablas de un PDF las cifras salen pegadas ("3.722.59" son
+    3.72 y 2.59), y ahí cualquier regla de separador de millar corrompe el
+    número y acusa de inventado un dato que sí estaba.
     """
-    texto = texto.lower()
-    texto = re.sub(r"(?<=\d)[.,](?=\d{3}\b)", "", texto)  # separador de millar
-    return texto.replace(",", ".")
+    minusculas = token.lower()
+    variantes = {minusculas}
+    if "," in minusculas:
+        variantes.add(minusculas.replace(",", "."))
+    if "." in minusculas:
+        variantes.add(minusculas.replace(".", ","))
+    return variantes
+
+
+def _appears_in(token: str, source_text: str) -> bool:
+    """True si el token, en alguna de sus formas, está en el texto fuente."""
+    fuente = source_text.lower()
+    return any(variante in fuente for variante in _variants(token))
 
 
 def extract_checkable(texto: str) -> tuple[str, ...]:
@@ -129,8 +142,7 @@ def verify_claim(item: str, sourced: SourcedItem, source_text: str) -> ClaimVeri
             justification="La afirmación no contiene cifras ni siglas que contrastar.",
         )
 
-    fuente = _normalize(source_text)
-    faltan = tuple(t for t in tokens if _normalize(t) not in fuente)
+    faltan = tuple(t for t in tokens if not _appears_in(t, source_text))
 
     if faltan:
         return ClaimVerification(

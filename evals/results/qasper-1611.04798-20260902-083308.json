@@ -1,0 +1,34 @@
+{
+  "paper_id": "qasper-1611.04798",
+  "run_at": "2026-09-02T08:33:44",
+  "summary": {
+    "total": 1,
+    "passed": 1,
+    "page_hit_rate": 0.0,
+    "undue_refusals": 0,
+    "hallucinations": 0
+  },
+  "results": [
+    {
+      "case_id": "de0b650022ad8693465242ded169313419eed7d9",
+      "question": "Does their framework automatically optimize for hyperparameters?",
+      "passed": true,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para determinar si el marco de trabajo optimiza automáticamente los hiperparámetros. El texto menciona valores específicos para las tasas de aprendizaje (0.1 en las capas de entrada y salida, y un valor no especificado para las capas de embedding y ocultas en la página 7), el tamaño del minibatch (80) y el uso de Adadelta, pero no indica si estos fueron seleccionados mediante una optimización automática.",
+      "retrieved_pages": [
+        7,
+        9,
+        6,
+        4,
+        5,
+        5,
+        11,
+        10
+      ],
+      "expected_pages": [],
+      "missing_keywords": [],
+      "extractor_field": null,
+      "failure_reason": null
+    }
+  ]
+}

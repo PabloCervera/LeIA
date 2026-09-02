@@ -239,3 +239,29 @@ def test_a_claim_verification_keeps_what_is_missing_for_the_report() -> None:
     )
 
     assert verificacion.unsupported == ("9.99",)
+
+
+def test_numbers_run_together_in_a_pdf_table_are_still_found() -> None:
+    """Regresión de un falso positivo real.
+
+    Al extraer una tabla de un PDF las cifras salen pegadas: "3.722.59" son
+    en realidad 3.72 y 2.59. La primera versión normalizaba el texto fuente
+    quitando lo que parecía un separador de millar, lo convertía en "3722.59"
+    y acusaba de inventado un dato que estaba en la página.
+    """
+    tabla = "Depth MAE MedAE RMSE. LightDepth U-Net ResNet18 Light (TTR) 3.722.59 5.43 0.1060"
+
+    resultado = verify_claim("metrics", item("El MAE con TTR es 3.72."), tabla)
+
+    assert resultado.status == VerificationStatus.VERIFICADO
+
+
+def test_a_figure_absent_from_the_cited_page_is_still_flagged() -> None:
+    """El arreglo del falso positivo no puede dejar ciego al verificador:
+    una cifra que de verdad no está tiene que seguir saltando."""
+    tabla = "Depth MAE MedAE RMSE. LightDepth U-Net ResNet18 Light (TTR) 3.722.59 5.43 0.1060"
+
+    resultado = verify_claim("metrics", item("El MAE es 9.99."), tabla)
+
+    assert resultado.status == VerificationStatus.SOSPECHOSO
+    assert resultado.unsupported == ("9.99",)

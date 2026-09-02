@@ -79,6 +79,11 @@ def main() -> None:
     parser.add_argument("--top-k", type=int, default=5, help="Chunks a recuperar por pregunta")
     parser.add_argument("--out", type=Path, help="Dónde guardar el JSON del resultado")
     parser.add_argument(
+        "--dataset",
+        help="Ejecuta solo los datasets cuyo paper_id contenga este texto. "
+             "Sin esto se recorren todos, incluidos los ~50 de QASPER.",
+    )
+    parser.add_argument(
         "--include-references",
         action="store_true",
         help="Deja que la bibliografía compita en la recuperación (para comparar A/B)",
@@ -99,6 +104,11 @@ def main() -> None:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     fallos_totales = 0
 
+    if args.dataset:
+        datasets = [d for d in datasets if args.dataset in d.paper_id]
+        if not datasets:
+            sys.exit(f"Ningún dataset dorado con paper_id que contenga {args.dataset!r}.")
+
     for dataset in datasets:
         if store.count(dataset.paper_id) == 0:
             sys.exit(
@@ -117,7 +127,10 @@ def main() -> None:
 
         print(format_report(report))
 
-        out = args.out or RESULTS_DIR / f"{dataset.paper_id}-{stamp}.json"
+        # args.out solo se respeta con un dataset: con varios se pisaría a sí
+        # mismo y solo quedaría el último informe.
+        un_solo_dataset = len(datasets) == 1
+        out = args.out if (args.out and un_solo_dataset) else RESULTS_DIR / f"{dataset.paper_id}-{stamp}.json"
         save_report(report, out)
         print(f"\nResultado guardado en {out}")
 

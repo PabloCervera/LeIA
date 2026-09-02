@@ -37,11 +37,15 @@ class GroqClient:
         model: str | None = None,
         api_key: str | None = None,
         reasoning_effort: str | None = None,
+        max_retries: int = 5,
     ):
         """Resuelve la configuración y falla ya si no hay API key.
 
         Fallar aquí y no en la primera llamada evita que el error salte en
         mitad de un flujo largo, cuando ya se ha gastado tiempo de ingesta.
+
+        `max_retries` cubre los límites por minuto del tier gratuito: sin
+        reintentos, una tanda de evaluación se corta a mitad.
         """
         resolved_model = model or GROQ_MODEL
         resolved_api_key = api_key or GROQ_API_KEY
@@ -55,7 +59,11 @@ class GroqClient:
         # Por defecto el de config, para que ningún llamante tenga que saber
         # si el modelo configurado razona o no.
         self.reasoning_effort = reasoning_effort or GROQ_REASONING_EFFORT
-        self._client = Groq(api_key=resolved_api_key)
+        # max_retries alto a propósito: el tier gratuito limita por minuto
+        # (8.000 tokens/min), y una tanda de evaluación lo supera de largo. El
+        # SDK respeta la cabecera Retry-After, así que reintentar es esperar lo
+        # que la propia API pide, no machacarla.
+        self._client = Groq(api_key=resolved_api_key, max_retries=max_retries)
 
     def chat(self, messages: list[dict], temperature: float = 0.0, reasoning_effort: str | None = None) -> str:
         """Manda la conversación al modelo y devuelve el texto de la respuesta.

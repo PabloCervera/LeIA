@@ -1,0 +1,55 @@
+{
+  "paper_id": "qasper-1701.05574",
+  "run_at": "2026-09-02T08:33:56",
+  "summary": {
+    "total": 2,
+    "passed": 1,
+    "page_hit_rate": 0.0,
+    "undue_refusals": 0,
+    "hallucinations": 1
+  },
+  "results": [
+    {
+      "case_id": "22732cb9476e521452bf0538f3fdb94cf3867651",
+      "question": "What kind of stylistic features are obtained?",
+      "passed": true,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para especificar qué tipo de características estilísticas se obtienen en el estudio actual. El texto menciona que trabajos previos utilizan \"patrones estilísticos\" (Fragmento 4, página 2), pero no detalla cuáles son, y el enfoque del presente estudio se centra en características cognitivas (gaze) y lingüísticas (unigramas, incongruencia, legibilidad, conteo de palabras).",
+      "retrieved_pages": [
+        13,
+        9,
+        16,
+        2,
+        13,
+        10,
+        1,
+        18
+      ],
+      "expected_pages": [],
+      "missing_keywords": [],
+      "extractor_field": null,
+      "failure_reason": null
+    },
+    {
+      "case_id": "4e748cb2b5e74d905d9b24b53be6cfdf326e8054",
+      "question": "What traditional linguistics features did they use?",
+      "passed": false,
+      "answered": true,
+      "answer": "Based on the provided context, the traditional linguistic features used include:\n\n*   **Unigrams** (specifically unigram feature vectors and principal components of unigram feature vectors) [Fragmento 1, página 13].\n*   Features related to **lexical**, **implicit incongruity**, and **explicit incongruity** [Fragmento 4, página 9].\n*   **Pragmatic features** [Fragmento 7, página 2].\n*   **Stylistic patterns** and patterns related to **situational disparity** [Fragmento 7, página 2].\n*   **Hashtag interpretations** [Fragmento 7, página 2].\n*   Explicit cues such as **emoticons** and **laughter expressions** (e.g., “lol”) [Fragmento 7, página 2].\n\nAdditionally, the text mentions that **readability** and **word count** features were also taken into consideration to reduce the effect of text hardness and length [Fragmento 4, página 9].",
+      "retrieved_pages": [
+        13,
+        16,
+        8,
+        9,
+        16,
+        18,
+        2,
+        10
+      ],
+      "expected_pages": [],
+      "missing_keywords": [],
+      "extractor_field": null,
+      "failure_reason": "respondió a algo que el paper no dice"
+    }
+  ]
+}

@@ -16,7 +16,7 @@ Pipeline de RAG académico funcionando de extremo a extremo: PDF → parsing →
 
 Cerrado en la última sesión: los dos supuestos sobre LangGraph confirmados contra la librería real (v1.2.11), `--analyze` verificado de extremo a extremo contra un paper real con la API de Groq de verdad, y **61 tests nuevos** (97 en total, todos offline y en verde). La verificación real destapó **7 bugs nuevos** — entre ellos uno que invertía la conclusión del informe — todos corregidos y documentados en la sección 3.5.
 
-**Sprint 3 — casi cerrado.** Infraestructura de evaluación construida y funcionando: dataset dorado anotado a mano, runner con LLM, runner de solo recuperación (sin LLM), QASPER convertido e ingestado, Ragas conectado con sus métricas sin LLM, **Agente Verificador** en el grafo y **CI en GitHub Actions**. Hay línea base medida y tres experimentos cerrados. Solo quedan dos ejecuciones bloqueadas por la cuota diaria de Groq. Ver sección 4.
+**Sprint 3 — cerrado.** Infraestructura de evaluación construida y funcionando: dataset dorado anotado a mano, runner con LLM, runner de solo recuperación (sin LLM), QASPER convertido e ingestado, Ragas conectado con sus métricas sin LLM, **Agente Verificador** en el grafo y **CI en GitHub Actions**. Hay línea base medida y tres experimentos cerrados. Las cuatro ejecuciones pendientes se hicieron y destaparon **dos bugs nuevos** (16 y 17) y un fallo de diseño en las citas. `top_k=8` ya es el valor por defecto, medido. Ver secciones 4.8 y 4.9.
 
 **Sprints 4 a 6 — no iniciados**, solo diseñados a nivel de alcance en el roadmap original.
 
@@ -273,7 +273,7 @@ Decisión mantenida del Sprint 2: los tests se escribieron al final del sprint c
 
 ---
 
-## 4. Sprint 3 — casi cerrado
+## 4. Sprint 3 — cerrado
 
 ### 4.1 Estructura de ficheros
 
@@ -300,7 +300,7 @@ leia/
 └── .github/workflows/tests.yml  # CI: la suite en cada push y PR
 ```
 
-**233 tests en verde**, todos offline y sin necesidad de API key.
+**239 tests en verde**, todos offline y sin necesidad de API key.
 
 ### 4.2 Decisiones cerradas
 
@@ -429,21 +429,78 @@ Instala solo `requirements.txt`, no el de evaluación: los tests que necesitan R
 
 Encaja en el patrón 1 de la sección 6: una abstracción que cubría el caso fácil y dejaba escapar el difícil.
 
-### 4.8 Lo pendiente
+### 4.8 Cierre: las cuatro ejecuciones (2026-09-02)
 
-**Bloqueado por la cuota diaria de Groq** (200.000 tokens/día; cada eval completa consume ~1/6). No hace falta escribir código, solo ejecutar:
+**1. `--analyze` con el Verificador contra `prueba.pdf`.** El Verificador saltó a la primera, y lo que encontró no era lo que buscaba.
 
-1. **Validar `top_k=8` end-to-end** sobre los 16 casos y comparar contra `evals/results/prueba-B-sin-bibliografia.json` (11/16). Con lo que dice Ragas en 4.5, ya no es una mejora evidente: hay que mirar casos superados y negativas indebidas, no solo el acierto de página.
-2. **Pasar los 60 negativos de QASPER** por la eval con LLM — medida de alucinación a escala.
-3. **Ejecutar `--analyze` con el Verificador** contra un paper real. Está probado con 18 tests offline, pero no se ha visto contra la salida real del LLM; el resto de heurísticas de este proyecto han fallado justo ahí.
+Señaló 11 cifras del campo `metrics` como ausentes de la página 6. Al comprobarlo:
 
-**Pendiente de decisión, no de ejecución:**
+- **Una era falso positivo mío** (bug 16): al extraer una tabla de un PDF las cifras salen pegadas — `3.722.59` son en realidad 3.72 y 2.59. La normalización interpretaba ese primer punto como separador de millar, lo borraba y convertía el texto en `3722.59`, de forma que "3.72" ya no aparecía. **Fix**: generar variantes del token buscado (`7.200` / `7,200`) en vez de reescribir el texto fuente. Nunca hay que mutilar la fuente para compararla.
+- **Las otras diez estaban de verdad ausentes de la página 6... porque están en la página 7.** No es alucinación: el modelo reportó datos reales del paper. Es un **fallo de diseño en las citas**, ver 4.10.
 
-4. **Ejecutar `faithfulness` y `response_relevancy`** sobre unos pocos casos. El código está montado y probado con dobles (ver 4.5); falta gastar cuota en ello.
+**2. `top_k=8` validado end-to-end. Aplicado.** Con las dos condiciones en la misma sesión:
+
+| | top_k=5 | top_k=8 |
+|---|---|---|
+| Casos superados | 11/16 | **12/16** |
+| Aciertos de página | 77% | **85%** |
+| Negativas indebidas | 3 | 3 |
+| Alucinaciones | 0/3 | 0/3 |
+
+Mejora sin contrapartida visible en el resultado final, así que `DEFAULT_TOP_K = 8` pasa a ser el valor por defecto en `chroma_store.py`, con el porqué escrito al lado. **Resuelve la duda que había dejado Ragas**: la `context_precision` baja (0.589 → 0.558), pero el end-to-end mejora. Cuando la métrica intermedia y el resultado final discrepan, manda el resultado final.
+
+**3. Los negativos de QASPER: 6 de 9 bien, 3 respondidos.** Aquí hay dos correcciones a lo que se había dicho antes:
+
+- **Son 9, no 60.** Los 60 están repartidos por los 281 papers del dev set; solo se convirtieron 50, y en esos hay 9. Llegar a 60 exige ingestar los 281.
+- **Y "alucinación" es una palabra demasiado fuerte para los 3 fallos.** Las tres respuestas citan contenido real del paper con su página: el modelo contesta una pregunta *parecida* a la que se le hizo, que los anotadores de QASPER consideraron no contestable. Es exceso de disposición a responder, no fabricación.
+
+Aun así, el contraste importa: **0 de 3 en nuestros negativos escritos a mano, 3 de 9 en los anotados por terceros.** Los nuestros los diseñé yo para que la ausencia fuera evidente; los de QASPER son sutiles. Es exactamente el argumento para usar un benchmark externo y no solo el propio.
+
+**4. `faithfulness` y `response_relevancy` estrenados.** Primera lectura sobre 4 casos con `top_k=8`:
+
+| Caso | faithfulness | relevancy |
+|---|---|---|
+| research-question | 0.000 | 0.000 |
+| methodology-overview | 0.625 | 0.578 |
+| architectures | 0.000 | 0.784 |
+| datasets | 0.750 | 0.816 |
+
+Cifras bajas, pero **no son concluyentes**: el juez es el mismo modelo que genera la respuesta (ver 4.5), la muestra son 4 casos, y la ejecución destapó el bug 17 — el adaptador ignoraba el parámetro `n`, así que `response_relevancy`, que pide 3 generaciones y promedia, se estaba apoyando en una sola. Corregido y con test, pero **la tanda con el arreglo no se ha podido ejecutar**: se agotó la cuota diaria.
+
+### 4.9 Fallo de diseño destapado: la cita de página es de un solo chunk
+
+`_first_source()` en `extractor.py` asigna a cada dato **la página del primer chunk recuperado**, el más relevante. Pero la respuesta del LLM sintetiza varios chunks, que pueden venir de páginas distintas. Cuando eso pasa, la cita apunta a una página que no contiene el dato.
+
+Es lo que el Verificador encontró: `metrics` citaba la página 6 y diez de sus cifras estaban en la 7.
+
+**Por qué importa más de lo que parece**: la promesa central del proyecto es "respuesta citada y verificable a nivel de página". Una cita que apunta a la página equivocada no es un detalle estético — invalida justo lo que distingue a este sistema de preguntarle al modelo a pelo.
+
+**Arreglo propuesto, pendiente de decidir**: que `SourcedItem` guarde todas las páginas que respaldan el dato (`pages: tuple[int, ...]`) en vez de una sola, manteniendo `page` como la principal para el informe. Toca `extractor.py`, `rigor.py`, `summarizer.py` y `verifier.py`, así que es una decisión de diseño, no un parche.
+
+**Mérito de la infraestructura**: este fallo llevaba ahí desde el Sprint 2 y ninguna de las evaluaciones anteriores lo vio. Las métricas de página miran si la página recuperada es *una de las esperadas*, y la 6 lo era. Hizo falta el Verificador —que contrasta el contenido concreto contra el texto— para encontrarlo.
+
+### 4.10 Bugs nuevos (16 y 17)
+
+**16. La normalización numérica corrompía las cifras de las tablas.** Descrito en 4.8. Patrón: una heurística razonable sobre el papel (quitar separadores de millar) que se rompe con el formato real de un PDF. Es la tercera vez en el proyecto que pasa lo mismo — ver patrón 3 de la sección 6.
+
+**17. El adaptador del juez ignoraba `n`.** `response_relevancy` pide varias generaciones y promedia; devolver una sola no da error, solo deja la métrica apoyada en una muestra. Ragas lo avisaba por consola (`LLM returned 1 generations instead of requested 3`) y el aviso pasaba desapercibido entre el ruido. **Fix**: honrar `n`, a costa de n llamadas.
+
+De paso, dos arreglos de robustez que salieron al ejecutar:
+
+- **Límite por minuto, no solo diario.** El tier gratuito corta a 8.000 tokens/minuto y una tanda de evaluación lo supera de largo, dejándola a medias. `GroqClient` ahora se construye con `max_retries=5`: el SDK respeta la cabecera `Retry-After`, así que reintentar es esperar lo que la propia API pide.
+- **`evals.cli` recorría todos los datasets.** Con QASPER cargado, una ejecución tocaba los 51. Añadido `--dataset` para filtrar, y `--out` ahora solo se respeta con un dataset, porque con varios se pisaba a sí mismo.
+
+### 4.11 Lo pendiente
+
+Del Sprint 3 ya no queda nada bloqueante. Lo que sigue abierto:
+
+1. **Decidir el arreglo de la cita multipágina** (ver 4.9). Es lo más importante que queda: afecta a la promesa central del proyecto.
+2. **Repetir `faithfulness`** con el bug 17 corregido; la tanda buena no llegó a ejecutarse.
+3. **Ampliar QASPER a los 281 papers** si se quiere una medida de alucinación con los 60 negativos en vez de con 9. Ingestar es gratis (solo embeddings locales); evaluarlos son 60 llamadas.
 
 **Descartado, con motivo:**
 
-5. ~~Traducir las preguntas de QASPER al castellano~~ para zanjar la duda del embedder multilingüe. Se descarta por tres razones: traducir a máquina mide *castellano traducido automáticamente*, que no es cómo escribe el usuario — un proxy de un proxy; el precio del cambio ya está medido (~5 puntos peor en inglés) y habría que demostrar una ganancia grande solo para empatar; y sobre todo, **el problema parece estar mal planteado**.
+4. ~~Traducir las preguntas de QASPER al castellano~~ para zanjar la duda del embedder multilingüe. Se descarta por tres razones: traducir a máquina mide *castellano traducido automáticamente*, que no es cómo escribe el usuario — un proxy de un proxy; el precio del cambio ya está medido (~5 puntos peor en inglés) y habría que demostrar una ganancia grande solo para empatar; y sobre todo, **el problema parece estar mal planteado**.
 
    Las 9 preguntas que usa `--analyze` (`_QUESTIONS` en `extractor.py`) son **cadenas internas del proyecto**, en castellano, buscando en un corpus en inglés. El usuario no las ve nunca. Escribirlas en inglés eliminaría el desajuste de idioma en la vía principal del producto sin cambiar de embedder, sin reindexar y sin dependencias; la respuesta seguiría saliendo en castellano añadiendo una línea al `SYSTEM_PROMPT`.
 
@@ -471,13 +528,13 @@ Encaja en el patrón 1 de la sección 6: una abstracción que cubría el caso f�
 
 ---
 
-## 6. Patrones que se repiten en los 15 bugs
+## 6. Patrones que se repiten en los 17 bugs
 
-Los 15 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprint 1), **3.5** (los 7 del Sprint 2) y **4.4** (el del Sprint 3). Lo que sigue es la lectura de conjunto, que solo aparece al tener las dos tandas juntas — es la parte con más valor de todo el historial de bugs:
+Los 17 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprint 1), **3.5** (los 7 del Sprint 2) y **4.7** y **4.10** (los 3 del Sprint 3). Lo que sigue es la lectura de conjunto, que solo aparece al tener las dos tandas juntas — es la parte con más valor de todo el historial de bugs:
 
 1. **Una abstracción con una fuga es peor que ninguna.** Excepciones de `pypdf` escapando del contrato `Parser` (2.4 #2), errores de la API de Groq escapando del CLI (3.5 #2), el fixture `configured_env` que aislaba solo parte de la configuración (3.5 #7) y `is_refusal` reconociendo una de las dos negativas del sistema pero no la otra (4.4). El mismo fallo cuatro veces, en cuatro capas distintas: la abstracción existía y cubría el caso fácil, dejando escapar el difícil. Quien la usa confía en una promesa que no se cumple.
 2. **El fallo silencioso con salida verosímil es el peor modo de fallo.** El `paper_id` inexistente (3.5 #1), la cadena de pensamiento guardada como dato del paper (3.5 #4) y el checklist invertido (3.5 #5): ninguno lanzó una excepción y los tres produjeron informes completos, bien formateados y equivocados. El crash lo ves; el informe falso te lo crees.
-3. **Las heurísticas hay que validarlas contra datos reales, no razonarlas.** El umbral de 40 caracteres de `rigor.py` estaba marcado en el propio código como "valor elegido a ojo, sin validar contra casos reales". Al validarlo contra el primer paper real falló — y falló en la peor dirección posible: presentando como fortalezas los campos donde el sistema no había extraído nada.
+3. **Las heurísticas hay que validarlas contra datos reales, no razonarlas.** Tres veces ya. El umbral de 40 caracteres de `rigor.py` estaba marcado en el propio código como "valor elegido a ojo"; al validarlo contra el primer paper real falló en la peor dirección posible, presentando como fortalezas los campos donde no se había extraído nada. La detección de negativas hizo falta justo por eso. Y la normalización numérica del Verificador (4.11 #16), impecable sobre el papel, se rompió con el primer PDF real porque en las tablas las cifras salen pegadas. **Ninguna de las tres se cayó razonando; las tres se cayeron al primer contacto con datos de verdad.**
 4. **Lo externo caduca solo.** Un modelo retirado por el proveedor (3.5 #3) y un parámetro cuya corrección depende de qué modelo esté configurado (2.4 #6 y 3.5 #4). Nada de esto lo detecta un test offline; solo ejecutando de verdad. Es el argumento directo para las evals automatizadas del Sprint 3.
 
 **Lectura de conjunto**: los bugs del Sprint 1 eran de código — algo revienta y lo ves. Los del Sprint 2 son de sistema: nada revienta, y la salida está mal. Un pipeline de IA falla, sobre todo, produciendo respuestas con buena pinta.

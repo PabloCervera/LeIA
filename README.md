@@ -2,7 +2,7 @@
 
 > Un **LE**ctor con **IA**: asistente para revisión de literatura científica, con RAG citado a nivel de página. Segundo proyecto de portfolio, complementario a VigIA.
 
-**Estado actual: Sprints 1 y 2 completos, Sprint 3 en curso.** Pipeline de RAG funcionando de extremo a extremo — ingesta de un PDF, chunking, embeddings, indexado en una base vectorial y preguntas en lenguaje natural con respuesta basada únicamente en el contenido del paper, citando la página de cada fuente usada. Sobre ese pipeline, el Sprint 2 añade tres agentes orquestados con LangGraph (Extractor, Rigor y Resumen) detrás de `--analyze`: extraen los datos del paper campo a campo, los evalúan contra un subconjunto del *ML Reproducibility Checklist* y producen un informe con las páginas citadas. El Sprint 3 añade la infraestructura de evaluación: un dataset dorado anotado a mano, un runner que puntúa el sistema contra él, una evaluación de solo recuperación que no gasta LLM, y QASPER convertido para medir con cientos de papers en vez de uno. Y añade el **Agente Verificador**, que contrasta cada dato del informe contra la página que dice citar antes de enseñarlo. El Comparador y la observabilidad llegan después — ver [Roadmap](#roadmap).
+**Estado actual: Sprints 1 a 3 completos.** Pipeline de RAG funcionando de extremo a extremo — ingesta de un PDF, chunking, embeddings, indexado en una base vectorial y preguntas en lenguaje natural con respuesta basada únicamente en el contenido del paper, citando la página de cada fuente usada. Sobre ese pipeline, el Sprint 2 añade tres agentes orquestados con LangGraph (Extractor, Rigor y Resumen) detrás de `--analyze`: extraen los datos del paper campo a campo, los evalúan contra un subconjunto del *ML Reproducibility Checklist* y producen un informe con las páginas citadas. El Sprint 3 añade la infraestructura de evaluación: un dataset dorado anotado a mano, un runner que puntúa el sistema contra él, una evaluación de solo recuperación que no gasta LLM, y QASPER convertido para medir con cientos de papers en vez de uno. Y añade el **Agente Verificador**, que contrasta cada dato del informe contra la página que dice citar antes de enseñarlo. El Comparador y la observabilidad llegan después — ver [Roadmap](#roadmap).
 
 ---
 
@@ -179,7 +179,8 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 - Sin Comparador multi-paper todavía — llega en el Sprint 4 (ver [Roadmap](#roadmap)).
 - **El Verificador solo comprueba lo léxico**: cifras y siglas contra la página citada. No valida afirmaciones en prosa — eso es `faithfulness` de Ragas, que está montado (con nuestro propio Groq como juez) pero aún no ejecutado contra papers reales. Y cuando se ejecute, hay que leerlo sabiendo que el juez es el mismo modelo que genera la respuesta: sirve para comparar configuraciones, no como nota absoluta.
 - La evaluación existe pero está a medias: hay línea base y experimentos, falta la puntuación semántica con Ragas y el Verificador. Hoy las respuestas se puntúan por página y por palabras clave, lo que detecta una respuesta errónea pero no verifica que sea completa.
-- **La calidad del informe depende de la recuperación**: con `top_k=5`, en un paper de 11 páginas el RAG puede no traer la sección de método y el checklist lo marca como no reportado. El dato citado nunca es inventado (la página sale siempre del chunk real), pero una ausencia puede ser del recuperador y no del paper.
+- **La calidad del informe depende de la recuperación**: el RAG puede no traer la sección de método y el checklist lo marca como no reportado. Una ausencia puede ser del recuperador y no del paper.
+- **La cita de página apunta al primer fragmento recuperado, no a todos.** Cuando una respuesta sintetiza varias páginas, la cita señala solo una — y puede no ser la que contiene el dato concreto. Lo destapó el Verificador midiendo, y es lo próximo a arreglar.
 - **El Agente Rigor decide `CUMPLE` vs `PARCIAL` por longitud de la respuesta**, una heurística sin validar más allá del primer paper real. La solución estable es salida estructurada validada (Sprint 5).
 - **La cuota gratuita de Groq son 200.000 tokens/día y cada evaluación completa consume ~1/6.** Condiciona cuántos experimentos caben en un día y cómo se montará el CI.
 - `--analyze` cuesta 9 consultas al RAG y 9 llamadas al LLM por paper — una por campo. Agrupar campos en menos llamadas está pendiente de valorar.
@@ -193,7 +194,7 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 |---|---|---|
 | 1 | Pipeline RAG de extremo a extremo | Completo |
 | 2 | Agentes Extractor, Rigor y Resumen con LangGraph | Completo |
-| 3 | Agente Verificador, evals con QASPER + Ragas, CI | **Casi cerrado** |
+| 3 | Agente Verificador, evals con QASPER + Ragas, CI | Completo |
 | 4 | Agente Comparador multi-paper, Langfuse, coste por request | No iniciado |
 | 5 | Guardrails (Pydantic, prompt injection), FastAPI, Docker, despliegue | No iniciado |
 | 6 | Fine-tuning con LoRA (opcional) | No iniciado |

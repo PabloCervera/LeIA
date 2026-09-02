@@ -1,0 +1,34 @@
+{
+  "paper_id": "qasper-1611.08661",
+  "run_at": "2026-09-02T08:33:45",
+  "summary": {
+    "total": 1,
+    "passed": 1,
+    "page_hit_rate": 0.0,
+    "undue_refusals": 0,
+    "hallucinations": 0
+  },
+  "results": [
+    {
+      "case_id": "2e37e681942e28b5b05639baaff4cd5129adb5fb",
+      "question": "How large are the textual descriptions of entities?",
+      "passed": true,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para responder a la pregunta sobre el tamaño de las descripciones textuales de las entidades. El texto menciona que las descripciones son de \"longitud variable\" (página 6) y que se codifican en vectores de longitud fija, pero no especifica el tamaño concreto (por ejemplo, número de palabras o caracteres) de dichas descripciones.",
+      "retrieved_pages": [
+        13,
+        1,
+        1,
+        6,
+        6,
+        3,
+        11,
+        7
+      ],
+      "expected_pages": [],
+      "missing_keywords": [],
+      "extractor_field": null,
+      "failure_reason": null
+    }
+  ]
+}

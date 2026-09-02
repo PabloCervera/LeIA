@@ -48,8 +48,9 @@ class _FakeChat:
 class _FakeGroq:
     """Doble de `groq.Groq`: no abre ninguna conexión ni gasta cuota."""
 
-    def __init__(self, api_key: str):
+    def __init__(self, api_key: str, max_retries: int = 2):
         self.api_key = api_key
+        self.max_retries = max_retries
         self.chat = _FakeChat()
 
 
@@ -58,8 +59,8 @@ def groq_instances(monkeypatch):
     """Reemplaza `Groq` en el módulo y devuelve la lista de dobles creados."""
     instances: list[_FakeGroq] = []
 
-    def _build(api_key: str) -> _FakeGroq:
-        instance = _FakeGroq(api_key=api_key)
+    def _build(api_key: str, max_retries: int = 2) -> _FakeGroq:
+        instance = _FakeGroq(api_key=api_key, max_retries=max_retries)
         instances.append(instance)
         return instance
 
@@ -232,3 +233,17 @@ def test_the_call_argument_overrides_the_client_default(monkeypatch, configured_
     GroqClient().chat([{"role": "user", "content": "hola"}], reasoning_effort="high")
 
     assert groq_instances[0].chat.completions.create_calls[0]["reasoning_effort"] == "high"
+
+
+def test_the_client_retries_because_the_free_tier_limits_by_minute(configured_env, groq_instances) -> None:
+    """El tier gratuito corta a 8.000 tokens/minuto y una tanda de evaluación
+    lo supera. Sin reintentos, la tanda se queda a medias."""
+    GroqClient()
+
+    assert groq_instances[0].max_retries == 5
+
+
+def test_the_retry_count_can_be_lowered(configured_env, groq_instances) -> None:
+    GroqClient(max_retries=0)
+
+    assert groq_instances[0].max_retries == 0

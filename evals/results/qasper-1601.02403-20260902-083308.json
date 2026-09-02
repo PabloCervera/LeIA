@@ -1,0 +1,34 @@
+{
+  "paper_id": "qasper-1601.02403",
+  "run_at": "2026-09-02T08:33:43",
+  "summary": {
+    "total": 1,
+    "passed": 0,
+    "page_hit_rate": 0.0,
+    "undue_refusals": 0,
+    "hallucinations": 1
+  },
+  "results": [
+    {
+      "case_id": "206739417251064b910ae9e5ff096e867ee10fb8",
+      "question": "What argumentation phenomena encounter in actual data are now accounted for by this work?",
+      "passed": false,
+      "answered": true,
+      "answer": "Based on the provided context, this work accounts for the following argumentation phenomena encountered in actual data:\n\n*   **Implicit claims:** The study found that 48% of claims are implicit, meaning authors assume their standpoint can be inferred by the reader and provide only reasons for that standpoint (Fragmento 4, página 15).\n*   **Purely persuasive arguments (Pathos dimension):** In 6% of the documents, reasons for an implicit claim are given only in the pathos dimension, making the argument purely persuasive without logical argumentation (Fragmento 4, página 15).\n*   **Rhetorical questions, figurative language, narratives, and fallacies:** The authors attempted to model these aspects, which lack established theoretical counterparts, within the pathos dimension of argument, although no satisfying agreement was reached for them (Fragmento 1, página 19).\n*   **Myside bias:** The text mentions \"myside bias,\" defined as a bias against information supporting another side of an argument, as a phenomenon present in the data (Fragmento 4, página 15).",
+      "retrieved_pages": [
+        19,
+        10,
+        2,
+        15,
+        15,
+        1,
+        2,
+        2
+      ],
+      "expected_pages": [],
+      "missing_keywords": [],
+      "extractor_field": null,
+      "failure_reason": "respondió a algo que el paper no dice"
+    }
+  ]
+}

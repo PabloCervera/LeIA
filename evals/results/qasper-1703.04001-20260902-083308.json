@@ -1,0 +1,34 @@
+{
+  "paper_id": "qasper-1703.04001",
+  "run_at": "2026-09-02T08:34:07",
+  "summary": {
+    "total": 1,
+    "passed": 1,
+    "page_hit_rate": 0.0,
+    "undue_refusals": 0,
+    "hallucinations": 0
+  },
+  "results": [
+    {
+      "case_id": "6c96e910bd98c9fd58ba2050f99b9c9bac69840a",
+      "question": "how many training samples do you have for training?",
+      "passed": true,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para responder a la pregunta sobre cuántas muestras de entrenamiento se utilizaron. El texto menciona el tamaño total del conjunto de datos (822,040 preguntas únicas), pero no especifica cuántas de ellas se asignaron específicamente para el entrenamiento del modelo.",
+      "retrieved_pages": [
+        2,
+        1,
+        3,
+        1,
+        4,
+        3,
+        3,
+        1
+      ],
+      "expected_pages": [],
+      "missing_keywords": [],
+      "extractor_field": null,
+      "failure_reason": null
+    }
+  ]
+}

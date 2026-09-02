@@ -10,7 +10,7 @@ from src.rag.qa import (
     _snippet,
     answer_question,
 )
-from src.vectorstore.chroma_store import RetrievedChunk
+from src.vectorstore.chroma_store import DEFAULT_TOP_K, RetrievedChunk
 
 
 class FakeStore:
@@ -89,12 +89,14 @@ def test_answer_question_forwards_paper_id_and_top_k_to_the_store() -> None:
     ]
 
 
-def test_answer_question_uses_top_k_5_by_default() -> None:
+def test_answer_question_uses_the_measured_default_top_k() -> None:
+    """El valor no se elige a ojo: salió de medirlo end-to-end (11/16 -> 12/16)
+    y sobre 50 papers de QASPER. Ver el comentario en chroma_store.py."""
     store = FakeStore(make_retrieved([("contenido", 1)]))
 
     answer_question("una pregunta", paper_id="paper-a", store=store, llm=FakeLLM())
 
-    assert store.query_calls[0]["top_k"] == 5
+    assert store.query_calls[0]["top_k"] == DEFAULT_TOP_K
 
 
 def test_answer_question_builds_prompt_with_system_message_and_context() -> None:

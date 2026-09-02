@@ -17,6 +17,15 @@ from src.ingest.chunker import SECTION_REFERENCES, Chunk
 
 COLLECTION_NAME = "leia_papers"
 
+# Fragmentos que se recuperan por pregunta. Subido de 5 a 8 tras medirlo:
+# end-to-end sobre el dataset dorado pasa de 11/16 a 12/16, y el acierto de
+# página del 77% al 85% en el paper anotado y del 79% al 86% sobre 136 casos
+# de 50 papers de QASPER, sin empeorar negativas indebidas ni alucinaciones.
+# Contrapartida medida: la context_precision de Ragas baja (0.589 -> 0.558) y
+# cada llamada gasta más tokens, lo que se nota en los límites del tier
+# gratuito. Manda el end-to-end sobre la métrica intermedia.
+DEFAULT_TOP_K = 8
+
 
 @dataclass
 class RetrievedChunk:
@@ -175,7 +184,7 @@ class ChromaStore:
     def query(
         self,
         question: str,
-        top_k: int = 5,
+        top_k: int = DEFAULT_TOP_K,
         paper_id: str | None = None,
         include_references: bool = False,
     ) -> list[RetrievedChunk]:

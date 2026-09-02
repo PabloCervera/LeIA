@@ -1,0 +1,34 @@
+{
+  "paper_id": "qasper-1705.04153",
+  "run_at": "2026-09-02T08:34:20",
+  "summary": {
+    "total": 1,
+    "passed": 1,
+    "page_hit_rate": 0.0,
+    "undue_refusals": 0,
+    "hallucinations": 0
+  },
+  "results": [
+    {
+      "case_id": "04bde1d2b445f971e97bb46ade2d0290981c7a32",
+      "question": "What is the meta knowledge specifically?",
+      "passed": true,
+      "answered": false,
+      "answer": "Basado en el contexto proporcionado, no tengo suficiente información para definir específicamente qué es el \"conocimiento meta\" (meta-knowledge) en términos abstractos o definitorios. El texto menciona que la red meta se utiliza para extraer este conocimiento compartido a través de diferentes reglas composicionales (página 1) y que permite capturar reglas generales entre diferentes muestras (página 10), pero no proporciona una definición explícita de qué constituye ese conocimiento.",
+      "retrieved_pages": [
+        1,
+        10,
+        14,
+        6,
+        16,
+        7,
+        14,
+        1
+      ],
+      "expected_pages": [],
+      "missing_keywords": [],
+      "extractor_field": null,
+      "failure_reason": null
+    }
+  ]
+}

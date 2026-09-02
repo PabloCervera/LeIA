@@ -5,7 +5,7 @@ de las que salió. Los agentes del Sprint 2 se apoyan en esto, no lo sustituyen.
 from dataclasses import dataclass
 
 from src.llm.groq_client import GroqClient
-from src.vectorstore.chroma_store import ChromaStore, RetrievedChunk
+from src.vectorstore.chroma_store import DEFAULT_TOP_K, ChromaStore, RetrievedChunk
 
 SYSTEM_PROMPT = """Responde a la pregunta usando únicamente el contexto proporcionado.
 Si la respuesta no aparece en el contexto, di que no tienes suficiente información.
@@ -88,7 +88,7 @@ def answer_question(
     paper_id: str,
     store: ChromaStore,
     llm: GroqClient,
-    top_k: int = 5,
+    top_k: int = DEFAULT_TOP_K,
     include_references: bool = False,
 ) -> Answer:
     """Responde a `question` usando solo el contenido del paper indicado.
