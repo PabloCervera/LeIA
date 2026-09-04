@@ -22,6 +22,13 @@ GROQ_MODEL = os.environ.get("GROQ_MODEL", "qwen/qwen3.6-27b")
 # Vacío o sin definir -> no se manda el parámetro (ver GroqClient.chat).
 GROQ_REASONING_EFFORT = os.environ.get("GROQ_REASONING_EFFORT") or None
 
+# Tope de tokens de salida por respuesta. Sin fijarlo, la API asume el máximo
+# del modelo (2048) y el tier gratuito rechaza la petición entera: limita a
+# 1.000 tokens de salida por minuto y mira el tamaño *esperado*, no el real.
+# No es un límite que se pueda sortear reintentando. 800 sobra para responder
+# a un campo de un paper; si algún día hiciera falta más, es una variable.
+GROQ_MAX_TOKENS = int(os.environ.get("GROQ_MAX_TOKENS", "800"))
+
 # Raíz del proyecto: src/config.py -> src/ -> raíz
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 

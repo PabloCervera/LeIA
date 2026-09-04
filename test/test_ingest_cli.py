@@ -7,7 +7,17 @@ ahí el fallo silencioso produce un informe plausible pero falso.
 """
 import pytest
 
-from src.ingest_cli import _clean_answer, _shorten, require_ingested, slugify
+from src.agents.extractor import ExtractionResult, SourcedItem
+from src.agents.rigor import run_rigor
+from src.agents.summarizer import run_summarizer
+from src.agents.verifier import run_verifier
+from src.ingest_cli import (
+    _clean_answer,
+    _shorten,
+    print_report,
+    require_ingested,
+    slugify,
+)
 
 
 class FakeStore:
@@ -122,3 +132,102 @@ def test_shorten_cuts_without_breaking_words() -> None:
 
     assert recortado.endswith("…")
     assert all(p == "palabra" for p in recortado.rstrip("…").split())
+
+
+# --- el informe completo ------------------------------------------------------
+#
+# Estos tests existen porque `print_report` no estaba cubierto y eso dejó pasar
+# un fallo real: al cambiar SourcedItem.page por pages se actualizó el CLI pero
+# no ChecklistItemEvaluation, y `--analyze` reventaba a mitad del informe. La
+# suite entera pasaba en verde.
+
+
+def item(valor: str, *paginas: int) -> SourcedItem:
+    """Un dato extraído con las páginas que lo respaldan."""
+    return SourcedItem(value=valor, pages=paginas or (6,))
+
+
+def make_report(capsys, *, con_verificacion=True) -> str:
+    """Imprime un informe completo con datos realistas y devuelve la salida."""
+    extraction = ExtractionResult(
+        paper_id="prueba",
+        research_question=None,
+        methodology=item("Auto-supervisión de vista única.", 1),
+        dataset=item("C3VD y EndoMapper.", 5, 6, 7),
+        code_availability=None,
+        result_variation=None,
+        compute_infrastructure=item("Una NVIDIA RTX 3090.", 6),
+        metrics=[item("MAE 4.37 y RMSE 6.31.", 6, 7)],
+        results=[],
+        hyperparameters=[],
+    )
+    evaluation = run_rigor({"paper_id": "prueba", "extraction": extraction,
+                            "evaluation": None, "summary": None, "verification": None})["evaluation"]
+    summary = run_summarizer({"paper_id": "prueba", "extraction": extraction,
+                              "evaluation": evaluation, "summary": None, "verification": None})["summary"]
+    verification = None
+    if con_verificacion:
+        verification = run_verifier(
+            {"paper_id": "prueba", "extraction": extraction, "evaluation": evaluation,
+             "summary": summary, "verification": None},
+            vector_store=_StoreDelPaper(),
+        )["verification"]
+
+    print_report("prueba", extraction, evaluation, summary, verification)
+    return capsys.readouterr().out
+
+
+class _StoreDelPaper:
+    """Devuelve el texto del paper para que el Verificador pueda contrastar."""
+
+    def get_by_pages(self, paper_id, pages, include_references=False):
+        from src.vectorstore.chroma_store import RetrievedChunk
+
+        texto = "C3VD y EndoMapper. NVIDIA RTX 3090. MAE 4.37 and RMSE 6.31."
+        return [RetrievedChunk(text=texto, paper_id=paper_id, page=6, score=0.0)]
+
+
+def test_the_report_prints_end_to_end_without_blowing_up(capsys) -> None:
+    """El test que faltaba: recorre el informe entero con los cuatro agentes."""
+    salida = make_report(capsys)
+
+    assert "QUÉ HACE EL PAPER" in salida
+    assert "REPRODUCIBILIDAD" in salida
+    assert "criterios cumplidos" in salida
+
+
+def test_a_datum_backed_by_several_pages_cites_them_all(capsys) -> None:
+    """Lo que se arregló: citar una sola página mandaba al usuario a un sitio
+    donde el dato no estaba."""
+    salida = make_report(capsys)
+
+    assert "[págs. 5, 6, 7]" in salida
+
+
+def test_a_datum_from_a_single_page_uses_the_singular(capsys) -> None:
+    salida = make_report(capsys)
+
+    assert "[pág. 6]" in salida
+
+
+def test_a_field_the_paper_does_not_report_has_no_citation(capsys) -> None:
+    salida = make_report(capsys)
+
+    linea = next(l for l in salida.splitlines() if "Pregunta" in l)
+    assert "pág" not in linea
+
+
+def test_the_report_works_without_verification(capsys) -> None:
+    """El grafo puede terminar sin verificación si algo falla antes."""
+    salida = make_report(capsys, con_verificacion=False)
+
+    assert "QUÉ HACE EL PAPER" in salida
+    assert "Verificación" not in salida
+
+
+def test_a_clean_verification_is_reported_in_one_line(capsys) -> None:
+    """Un aviso que sale siempre acaba dejando de leerse."""
+    salida = make_report(capsys)
+
+    assert "sin discrepancias" in salida
+    assert "ATENCIÓN" not in salida

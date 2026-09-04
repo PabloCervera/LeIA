@@ -4,7 +4,7 @@ importar nada de la librería `groq`.
 """
 from groq import APIError, Groq
 
-from src.config import GROQ_API_KEY, GROQ_MODEL, GROQ_REASONING_EFFORT
+from src.config import GROQ_API_KEY, GROQ_MAX_TOKENS, GROQ_MODEL, GROQ_REASONING_EFFORT
 
 
 class GroqError(RuntimeError):
@@ -38,6 +38,7 @@ class GroqClient:
         api_key: str | None = None,
         reasoning_effort: str | None = None,
         max_retries: int = 5,
+        max_tokens: int | None = None,
     ):
         """Resuelve la configuración y falla ya si no hay API key.
 
@@ -59,6 +60,7 @@ class GroqClient:
         # Por defecto el de config, para que ningún llamante tenga que saber
         # si el modelo configurado razona o no.
         self.reasoning_effort = reasoning_effort or GROQ_REASONING_EFFORT
+        self.max_tokens = max_tokens or GROQ_MAX_TOKENS
         # max_retries alto a propósito: el tier gratuito limita por minuto
         # (8.000 tokens/min), y una tanda de evaluación lo supera de largo. El
         # SDK respeta la cabecera Retry-After, así que reintentar es esperar lo
@@ -75,6 +77,7 @@ class GroqClient:
             "model": self.model,
             "messages": messages,
             "temperature": temperature,
+            "max_tokens": self.max_tokens,
         }
         # El argumento explícito manda; si no, el del cliente. Si acaban los dos
         # en None, el parámetro no se manda en absoluto -- que es lo único que

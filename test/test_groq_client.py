@@ -131,6 +131,7 @@ def test_chat_omits_reasoning_effort_when_it_is_not_requested(configured_env, gr
             "model": "modelo-de-config",
             "messages": messages,
             "temperature": 0.0,
+            "max_tokens": 800,
         }
     ]
 
@@ -247,3 +248,18 @@ def test_the_retry_count_can_be_lowered(configured_env, groq_instances) -> None:
     GroqClient(max_retries=0)
 
     assert groq_instances[0].max_retries == 0
+
+
+def test_the_output_is_capped_because_the_free_tier_limits_it_per_minute(configured_env, groq_instances) -> None:
+    """Sin `max_tokens` la API asume el máximo del modelo y el tier gratuito
+    rechaza la petición entera por su tamaño *esperado*. No se sortea
+    reintentando: hay que pedir menos salida."""
+    GroqClient().chat([{"role": "user", "content": "hola"}])
+
+    assert groq_instances[0].chat.completions.create_calls[0]["max_tokens"] == 800
+
+
+def test_the_output_cap_can_be_raised(configured_env, groq_instances) -> None:
+    GroqClient(max_tokens=2000).chat([{"role": "user", "content": "hola"}])
+
+    assert groq_instances[0].chat.completions.create_calls[0]["max_tokens"] == 2000

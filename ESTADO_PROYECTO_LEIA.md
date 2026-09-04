@@ -16,7 +16,7 @@ Pipeline de RAG académico funcionando de extremo a extremo: PDF → parsing →
 
 Cerrado en la última sesión: los dos supuestos sobre LangGraph confirmados contra la librería real (v1.2.11), `--analyze` verificado de extremo a extremo contra un paper real con la API de Groq de verdad, y **61 tests nuevos** (97 en total, todos offline y en verde). La verificación real destapó **7 bugs nuevos** — entre ellos uno que invertía la conclusión del informe — todos corregidos y documentados en la sección 3.5.
 
-**Sprint 3 — cerrado.** Infraestructura de evaluación construida y funcionando: dataset dorado anotado a mano, runner con LLM, runner de solo recuperación (sin LLM), QASPER convertido e ingestado, Ragas conectado con sus métricas sin LLM, **Agente Verificador** en el grafo y **CI en GitHub Actions**. Hay línea base medida y tres experimentos cerrados. Las cuatro ejecuciones pendientes se hicieron y destaparon **dos bugs nuevos** (16 y 17) y un fallo de diseño en las citas. `top_k=8` ya es el valor por defecto, medido. Ver secciones 4.8 y 4.9.
+**Sprint 3 — cerrado.** Infraestructura de evaluación construida y funcionando: dataset dorado anotado a mano, runner con LLM, runner de solo recuperación (sin LLM), QASPER convertido e ingestado, Ragas conectado con sus métricas sin LLM, **Agente Verificador** en el grafo y **CI en GitHub Actions**. Hay línea base medida y tres experimentos cerrados. Ejecutarlo todo contra la API real destapó **5 bugs** (15 a 19) y un fallo de diseño en las citas, ya arreglado: se citan las páginas que de verdad respaldan cada dato. `top_k=8` es el valor por defecto, medido end-to-end. Ver secciones 4.8 a 4.12.
 
 **Sprints 4 a 6 — no iniciados**, solo diseñados a nivel de alcance en el roadmap original.
 
@@ -300,7 +300,7 @@ leia/
 └── .github/workflows/tests.yml  # CI: la suite en cada push y PR
 ```
 
-**254 tests en verde**, todos offline y sin necesidad de API key.
+**262 tests en verde**, todos offline y sin necesidad de API key.
 
 ### 4.2 Decisiones cerradas
 
@@ -515,16 +515,69 @@ ANTES  [pág. 6]        <- diez de sus cifras estaban en la 7
 AHORA  [págs. 6, 7]    <- las dos que contienen datos citados
 ```
 
-Queda pendiente verlo en una ejecución completa de `--analyze`: se agotó la cuota diaria justo al terminar.
+Verificado también en una ejecución completa el 2026-09-03 — ver 4.12.
 
-### 4.12 Lo pendiente
+### 4.12 Cierre del Sprint 3 (2026-09-03)
+
+Las tres ejecuciones que quedaban, hechas. Y las tres destaparon algo.
+
+**1. `--analyze` completo con las citas nuevas.** El informe sale entero y correcto:
+
+```
+  Metodología ...... El paper propone un método de auto-supervisión…  [pág. 1]
+  Dataset .......... El paper utiliza tres conjuntos de datos…    [págs. 5, 6, 7]
+  Métricas ......... Basado en los fragmentos proporcionados…         [págs. 6, 7]
+
+  6 de 8 criterios cumplidos
+  Verificación: 5 de 6 datos contrastados contra su página, sin discrepancias
+```
+
+Dos cosas que no se esperaban: **`Metodología` ahora sí se extrae** (antes salía `NO_CUMPLE` en un paper que obviamente tiene metodología) y el informe pasa de **4 a 6 de 8 criterios**. La mejora viene de `top_k=8`, que hasta ahora solo se había visto en la eval, no en el informe.
+
+**Pero antes hubo que arreglar dos fallos, y los dos son instructivos:**
+
+**Bug 18 — el cambio de `page` a `pages` se quedó a medias.** `ChecklistItemEvaluation` en `rigor.py` seguía con `page`, el CLI ya pedía `pages`, y `--analyze` reventaba a mitad del informe. **La suite entera pasaba en verde**: `print_report` no tenía ni un test. Un fallo de cobertura, no de lógica. Arreglado, y añadidos 6 tests de humo del informe completo — precisamente los que lo habrían cazado.
+
+**Bug 19 — límite de tokens de *salida* por minuto.** El tier gratuito tiene un tercer límite que no conocíamos: 1.000 tokens de salida por minuto, y **mira el tamaño esperado, no el real**. Como `GroqClient` no fijaba `max_tokens`, la API asumía el máximo del modelo (2048) y **rechazaba la petición entera**. No se sortea reintentando. Fix: `GROQ_MAX_TOKENS` en `config.py`, por defecto 800, que sobra para responder a un campo.
+
+Con este van **tres límites distintos descubiertos ejecutando**: 200.000 tokens/día, 8.000 tokens/minuto y 1.000 tokens de salida/minuto. Ninguno estaba en la documentación que se leyó al empezar.
+
+**2. Eval end-to-end reejecutada: sin regresión.**
+
+| | Antes de las citas | Después |
+|---|---|---|
+| Casos superados | 12/16 | 12/16 |
+| Aciertos de página | 85% | 85% |
+| Negativas indebidas | 3 | 3 |
+| Alucinaciones | 0/3 | 0/3 |
+
+Idéntico, y era lo correcto: el arreglo de las citas toca al Extractor, mientras que la eval mide `answer_question`. Lo que sí confirma es que **`max_tokens=800` no degrada nada** — que era el riesgo real de acotar la salida.
+
+**3. `faithfulness` con el bug 17 corregido.** Sube de forma clara al respetar las 3 generaciones que pide la métrica:
+
+| Caso | faithfulness (antes) | faithfulness (ahora) | relevancy |
+|---|---|---|---|
+| research-question | 0.000 | **0.571** | 0.000 |
+| methodology-overview | 0.625 | 0.625 | 0.529 |
+| architectures | 0.000 | **0.200** | 0.851 |
+| datasets | 0.750 | 0.750 | 0.819 |
+| **media** | **0.344** | **0.537** | 0.550 |
+
+Sigue sin ser una nota absoluta —el juez es el mismo modelo que responde, ver 4.5— pero ya es una base comparable para medir cambios futuros. Y confirma que el bug 17 no era cosmético: apoyarse en una generación en vez de tres se llevaba casi 0,2 puntos de media.
+
+### 4.13 Lo pendiente
 
 Del Sprint 3 ya no queda nada bloqueante. Lo que sigue abierto:
 
-1. **Ver el arreglo de las citas en una ejecución real de `--analyze`** (ver 4.11). La lógica está verificada contra los datos reales, pero no se ha visto el informe entero.
-2. **Repetir `faithfulness`** con el bug 17 corregido; la tanda buena no llegó a ejecutarse.
-3. **Reejecutar la eval end-to-end**: con las citas corregidas, el `page_hit_rate` del dataset dorado debería moverse — y no está claro en qué dirección, porque ahora un caso puede citar varias páginas.
-4. **Ampliar QASPER a los 281 papers** si se quiere una medida de alucinación con los 60 negativos en vez de con 9. Ingestar es gratis (solo embeddings locales); evaluarlos son 60 llamadas.
+**Plan de la próxima sesión, en este orden.** Todo lo pendiente gasta cuota, y el 2026-09-02 se agotó dos veces, así que el orden importa: primero lo que cierra el Sprint 3, y solo con lo que sobre, lo demás.
+
+**El Sprint 3 está cerrado.** Lo que queda no es deuda suya:
+
+1. **Agrupar las 9 llamadas de `--analyze` en menos.** Prerrequisito del Sprint 4, no un adorno: con el Comparador sobre 3 papers serían 27 llamadas solo para extraer, y en este proyecto se ha agotado la cuota diaria dos veces en un día. Se puede escribir entero sin gastar cuota; lo que espera es comprobar con el dataset dorado que la calidad de extracción aguanta al agrupar.
+2. **Los 5 fallos que quedan en la eval** son de recuperación, no de citas: `research-question`, `architectures`, `hyperparameters-loss-weights` y `baselines` son preguntas abstractas que no casan bien con ningún fragmento concreto. Palancas sin explorar: reescritura de consulta, tamaño de chunk, o un reranker.
+3. **Ampliar QASPER a los 281 papers** para tener los 60 negativos en vez de 9. Ingestar es gratis (embeddings locales); evaluarlos, 60 llamadas.
+
+**Descartado el 2026-09-02**: medir si preguntar en inglés recupera mejor que en castellano. Se propuso como versión barata de la duda del embedder multilingüe, pero es la misma pregunta con otro nombre, y los datos que ya hay apuntan a que no hay tal problema: las preguntas en castellano sobre corpus en inglés aciertan el 85%, y las de QASPER, en inglés sobre inglés, el 86.0%. Si el desajuste de idioma costase algo, esa diferencia sería mayor. Los 5 fallos que quedan son preguntas abstractas (`methodology`, `research-question`, `baselines`) que no casan con ningún fragmento concreto, y eso no lo arregla el idioma.
 
 **Descartado, con motivo:**
 
@@ -556,14 +609,16 @@ Del Sprint 3 ya no queda nada bloqueante. Lo que sigue abierto:
 
 ---
 
-## 6. Patrones que se repiten en los 17 bugs
+## 6. Patrones que se repiten en los 19 bugs
 
-Los 17 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprint 1), **3.5** (los 7 del Sprint 2) y **4.7** y **4.10** (los 3 del Sprint 3). Lo que sigue es la lectura de conjunto, que solo aparece al tener las dos tandas juntas — es la parte con más valor de todo el historial de bugs:
+Los 19 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprint 1), **3.5** (los 7 del Sprint 2) y **4.7**, **4.10** y **4.12** (los 5 del Sprint 3). Lo que sigue es la lectura de conjunto, que solo aparece al tener las dos tandas juntas — es la parte con más valor de todo el historial de bugs:
 
 1. **Una abstracción con una fuga es peor que ninguna.** Excepciones de `pypdf` escapando del contrato `Parser` (2.4 #2), errores de la API de Groq escapando del CLI (3.5 #2), el fixture `configured_env` que aislaba solo parte de la configuración (3.5 #7) y `is_refusal` reconociendo una de las dos negativas del sistema pero no la otra (4.4). El mismo fallo cuatro veces, en cuatro capas distintas: la abstracción existía y cubría el caso fácil, dejando escapar el difícil. Quien la usa confía en una promesa que no se cumple.
 2. **El fallo silencioso con salida verosímil es el peor modo de fallo.** El `paper_id` inexistente (3.5 #1), la cadena de pensamiento guardada como dato del paper (3.5 #4) y el checklist invertido (3.5 #5): ninguno lanzó una excepción y los tres produjeron informes completos, bien formateados y equivocados. El crash lo ves; el informe falso te lo crees.
 3. **Las heurísticas hay que validarlas contra datos reales, no razonarlas.** Tres veces ya. El umbral de 40 caracteres de `rigor.py` estaba marcado en el propio código como "valor elegido a ojo"; al validarlo contra el primer paper real falló en la peor dirección posible, presentando como fortalezas los campos donde no se había extraído nada. La detección de negativas hizo falta justo por eso. Y la normalización numérica del Verificador (4.11 #16), impecable sobre el papel, se rompió con el primer PDF real porque en las tablas las cifras salen pegadas. **Ninguna de las tres se cayó razonando; las tres se cayeron al primer contacto con datos de verdad.**
-4. **Lo externo caduca solo.** Un modelo retirado por el proveedor (3.5 #3) y un parámetro cuya corrección depende de qué modelo esté configurado (2.4 #6 y 3.5 #4). Nada de esto lo detecta un test offline; solo ejecutando de verdad. Es el argumento directo para las evals automatizadas del Sprint 3.
+4. **Lo externo caduca solo, y no está documentado.** Un modelo retirado por el proveedor (3.5 #3), un parámetro cuya corrección depende de qué modelo esté configurado (2.4 #6 y 3.5 #4) y **tres límites de cuota distintos descubiertos de uno en uno, ejecutando** (4.12 #19): 200.000 tokens/día, 8.000 por minuto y 1.000 de salida por minuto. Ninguno estaba en lo que se leyó al empezar. Nada de esto lo detecta un test offline.
+
+5. **Un cambio de modelo de datos se queda a medias donde no hay tests.** El paso de `page` a `pages` se propagó a cuatro módulos y falló en el quinto: `print_report` no tenía cobertura, así que la suite pasaba en verde mientras `--analyze` reventaba (4.12 #18). Los 262 tests no valen como red donde no llegan; la parte de presentación llevaba todo el proyecto sin un solo test.
 
 **Lectura de conjunto**: los bugs del Sprint 1 eran de código — algo revienta y lo ves. Los del Sprint 2 son de sistema: nada revienta, y la salida está mal. Un pipeline de IA falla, sobre todo, produciendo respuestas con buena pinta.
 

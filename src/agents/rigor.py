@@ -44,7 +44,15 @@ class ChecklistItemEvaluation:
     item: str  # nombre del campo evaluado, p. ej. "dataset"
     status: ChecklistStatus
     justification: str
-    page: int | None  # None si no hay SourcedItem que citar (p. ej. NO_CUMPLE)
+    # Vacío cuando no hay SourcedItem que citar (p. ej. NO_CUMPLE). Son varias
+    # y no una porque un dato puede estar respaldado por varias páginas -- ver
+    # SourcedItem en extractor.py.
+    pages: tuple[int, ...] = ()
+
+    @property
+    def page(self) -> int | None:
+        """Página principal, o None si el ítem no cita ninguna."""
+        return self.pages[0] if self.pages else None
 
 
 @dataclass
@@ -78,22 +86,20 @@ def _evaluate_single(
         return ChecklistItemEvaluation(
             item=field_name, status=ChecklistStatus.NO_APLICA,
             justification="Paper sin componente empírico detectado (sin métricas ni resultados).",
-            page=None,
         )
     if item is None:
         return ChecklistItemEvaluation(
             item=field_name, status=ChecklistStatus.NO_CUMPLE,
             justification="No se encontró información en el paper para este ítem.",
-            page=None,
         )
     if len(item.value) < _MIN_SUBSTANTIAL_LENGTH:
         return ChecklistItemEvaluation(
             item=field_name, status=ChecklistStatus.PARCIAL,
-            justification=item.value, page=item.page,
+            justification=item.value, pages=item.pages,
         )
     return ChecklistItemEvaluation(
         item=field_name, status=ChecklistStatus.CUMPLE,
-        justification=item.value, page=item.page,
+        justification=item.value, pages=item.pages,
     )
 
 
@@ -105,13 +111,14 @@ def _evaluate_list(field_name: str, items: list[SourcedItem]) -> ChecklistItemEv
         return ChecklistItemEvaluation(
             item=field_name, status=ChecklistStatus.NO_CUMPLE,
             justification="No se encontraron elementos para este ítem.",
-            page=None,
         )
-    # Usa el primero como representante para la cita de página.
+    # La justificación junta el valor de todos los elementos, así que la cita
+    # tiene que cubrir todas sus páginas, no solo las del primero.
     combined = "; ".join(i.value for i in items)
+    paginas = tuple(sorted({p for i in items for p in i.pages}))
     return ChecklistItemEvaluation(
         item=field_name, status=ChecklistStatus.CUMPLE,
-        justification=combined, page=items[0].page,
+        justification=combined, pages=paginas,
     )
 
 

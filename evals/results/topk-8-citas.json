@@ -1,0 +1,385 @@
+{
+  "paper_id": "prueba",
+  "run_at": "2026-09-04T12:32:13",
+  "summary": {
+    "total": 16,
+    "passed": 12,
+    "page_hit_rate": 0.8462,
+    "undue_refusals": 3,
+    "hallucinations": 0
+  },
+  "results": [
+    {
+      "case_id": "research-question",
+      "question": "¿Cuál es la pregunta de investigación principal del paper?",
+      "passed": false,
+      "answered": false,
+      "answer": "No tengo suficiente información. El contexto proporcionado describe el problema (la falta de datos de profundidad reales en endoscopías y las limitaciones de los métodos de auto-supervisión multi-vista y transferencia sintético-a-real) y la solución propuesta (un método de auto-supervisión de vista única basado en la disminución de la iluminación), pero no formula explícitamente la \"pregunta de investigación principal\" como tal.",
+      "retrieved_pages": [
+        1,
+        1,
+        7,
+        7,
+        1,
+        8,
+        2,
+        3
+      ],
+      "expected_pages": [
+        1,
+        2
+      ],
+      "missing_keywords": [],
+      "extractor_field": "research_question",
+      "failure_reason": "se negó a responder teniendo la respuesta en el paper"
+    },
+    {
+      "case_id": "methodology-overview",
+      "question": "¿Qué metodología o enfoque técnico utiliza el paper?",
+      "passed": true,
+      "answered": true,
+      "answer": "El paper propone un método de **auto-supervisión de vista única** (single-view self-supervised method) para la estimación de profundidad, que se basa en el **declive de la iluminación** (illumination decline). Este enfoque no requiere estimación de movimiento de la cámara, etiquetas de verdad terrestre (ground-truth labels) ni simulaciones realistas [Fragmento 1 - página 1; Fragmento 2 - página 8].\n\nAdemás, el método utiliza **priors sobre el albedo y la profundidad** para desacoplar ambos factores, permitiendo distinguir elementos como espuma, burbujas y fluidos como parte del albedo y no de la profundidad [Fragmento 6 - página 5; Fragmento 7 - página 8]. Para las áreas donde no se cumple la suposición de reflectancia lambertiana, se utiliza un modelo básico para capturar las especularidades [Fragmento 7 - página 8].",
+      "retrieved_pages": [
+        1,
+        8,
+        5,
+        7,
+        5,
+        5,
+        8,
+        1
+      ],
+      "expected_pages": [
+        1,
+        2
+      ],
+      "missing_keywords": [],
+      "extractor_field": "methodology",
+      "failure_reason": null
+    },
+    {
+      "case_id": "architectures",
+      "question": "¿Qué arquitecturas de red neuronal implementa el paper?",
+      "passed": false,
+      "answered": true,
+      "answer": "El paper implementa dos arquitecturas de red neuronal de dos cabezas: **LightDepth U-Net** y **LightDepth DPT** [Página 2].\n\nAdemás, se especifica que la primera versión probada es un **U-net con dos decodificadores y conexiones de salto (skip connections)** [Página 4].",
+      "retrieved_pages": [
+        1,
+        7,
+        4,
+        2,
+        3,
+        2,
+        2,
+        6
+      ],
+      "expected_pages": [
+        5
+      ],
+      "missing_keywords": [],
+      "extractor_field": "methodology",
+      "failure_reason": "no recuperó ninguna de las páginas [5]"
+    },
+    {
+      "case_id": "datasets",
+      "question": "¿Qué dataset o datos utiliza el paper para sus experimentos?",
+      "passed": true,
+      "answered": true,
+      "answer": "El paper utiliza tres conjuntos de datos para sus experimentos: un colon sintético interno (in-house synthetic colon), C3VD y EndoMapper [Fragmento 6, página 5].",
+      "retrieved_pages": [
+        7,
+        6,
+        7,
+        6,
+        7,
+        5,
+        5,
+        6
+      ],
+      "expected_pages": [
+        5,
+        6,
+        7
+      ],
+      "missing_keywords": [],
+      "extractor_field": "dataset",
+      "failure_reason": null
+    },
+    {
+      "case_id": "dataset-splits",
+      "question": "¿Cómo se reparten las imágenes entre entrenamiento y test en el dataset C3VD?",
+      "passed": true,
+      "answered": true,
+      "answer": "Del conjunto de 10,088 imágenes disponibles en el dataset C3VD, se utilizan 7,200 para el entrenamiento y 2,888 para la prueba [página 5].",
+      "retrieved_pages": [
+        6,
+        7,
+        6,
+        5,
+        7,
+        7,
+        7,
+        5
+      ],
+      "expected_pages": [
+        5
+      ],
+      "missing_keywords": [],
+      "extractor_field": "dataset",
+      "failure_reason": null
+    },
+    {
+      "case_id": "hyperparameters-optimizer",
+      "question": "¿Qué optimizador y learning rate usa el paper para entrenar?",
+      "passed": true,
+      "answered": true,
+      "answer": "El paper utiliza el optimizador Adam con una tasa de aprendizaje (learning rate) de $10^{-4}$ [Fragmento 1 - página 5].",
+      "retrieved_pages": [
+        5,
+        7,
+        7,
+        1,
+        5,
+        2,
+        6,
+        6
+      ],
+      "expected_pages": [
+        5
+      ],
+      "missing_keywords": [],
+      "extractor_field": "hyperparameters",
+      "failure_reason": null
+    },
+    {
+      "case_id": "hyperparameters-loss-weights",
+      "question": "¿Qué pesos usa el paper en los términos de la función de pérdida?",
+      "passed": false,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para responder a la pregunta, ya que el texto describe los términos de la función de pérdida ($L_p$, $L_s$, $L_{sp}$) y sus fórmulas, pero no especifica los pesos numéricos asignados a cada término durante el entrenamiento.",
+      "retrieved_pages": [
+        7,
+        9,
+        4,
+        6,
+        8,
+        4,
+        7,
+        5
+      ],
+      "expected_pages": [
+        5
+      ],
+      "missing_keywords": [
+        "0.1"
+      ],
+      "extractor_field": "hyperparameters",
+      "failure_reason": "se negó a responder teniendo la respuesta en el paper"
+    },
+    {
+      "case_id": "ttr-steps",
+      "question": "¿Cuántos pasos de optimización usa el refinamiento en tiempo de test (TTR)?",
+      "passed": true,
+      "answered": true,
+      "answer": "El refinamiento en tiempo de test (TTR) utiliza **20** pasos de optimización.\n\nFuente: página 5",
+      "retrieved_pages": [
+        5,
+        6,
+        7,
+        5,
+        7,
+        6,
+        2,
+        6
+      ],
+      "expected_pages": [
+        5
+      ],
+      "missing_keywords": [],
+      "extractor_field": "hyperparameters",
+      "failure_reason": null
+    },
+    {
+      "case_id": "compute-infrastructure",
+      "question": "¿Qué infraestructura de cómputo (GPU, CPU, cluster) se usó para los experimentos?",
+      "passed": true,
+      "answered": true,
+      "answer": "Se utilizó una NVIDIA GeForce RTX 3090 [página 6].",
+      "retrieved_pages": [
+        6,
+        6,
+        7,
+        3,
+        5,
+        7,
+        4,
+        5
+      ],
+      "expected_pages": [
+        6
+      ],
+      "missing_keywords": [],
+      "extractor_field": "compute_infrastructure",
+      "failure_reason": null
+    },
+    {
+      "case_id": "metrics",
+      "question": "¿Qué métricas de evaluación reporta el paper?",
+      "passed": true,
+      "answered": true,
+      "answer": "Basado en el contexto proporcionado, el paper reporta las siguientes métricas de evaluación:\n\n**Para la estimación de profundidad (depth):**\n*   MAE (Error Absoluto Medio)\n*   MedAE (Error Absoluto Mediano)\n*   RMSE (Raíz del Error Cuadrático Medio)\n\n**Para las normales (normals):**\n*   MAE (Error Absoluto Medio)\n\n**Para la calidad de la imagen renderizada (rendered image):**\n*   SSIM (Índice de Similitud Estructural)\n*   MAE (Error Absoluto Medio)\n\n**Fuentes:**\n*   Fragmento 1, página 6: Menciona \"MedAE\", \"RMSE\" y \"metrics on the quality of the rendered image\".\n*   Fragmento 3, página 7: Tabla 5 muestra columnas para \"Depth [mm]\" con métricas \"MAE\", \"MedAE\", \"RMSE\" y \"Color Normals [◦]\" con métrica \"MAE\".\n*   Fragmento 5, página 6: Menciona \"SSIM and MAE for rendered images\".\n*   Fragmento 7, página 6: Tabla 1 y Tabla 2 muestran las columnas \"MAE\", \"MedAE\", \"RMSE\" para profundidad/normales y \"SSIM\", \"MAE\" para imágenes renderizadas.",
+      "retrieved_pages": [
+        6,
+        6,
+        7,
+        7,
+        6,
+        1,
+        6,
+        7
+      ],
+      "expected_pages": [
+        6
+      ],
+      "missing_keywords": [],
+      "extractor_field": "metrics",
+      "failure_reason": null
+    },
+    {
+      "case_id": "baselines",
+      "question": "¿Contra qué métodos de referencia se compara el paper?",
+      "passed": false,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para listar exhaustivamente todos los métodos de referencia contra los cuales se compara el paper. El texto menciona que el enfoque propuesto entrega resultados muy cercanos a los del \"mejor\" método (Fragmento 4, página 2) y supera a un \"baseline\" (Fragmento 6, página 7), y hace referencia a trabajos previos que utilizan GANs condicionales, transferencia de dominio sintético a real y aprendizaje supervisado con transferencia de conocimiento usando incertidumbre (Fragmento 5, página 2), pero no proporciona una lista completa ni los nombres específicos de todos los métodos de referencia utilizados en la comparación cuantitativa.",
+      "retrieved_pages": [
+        1,
+        1,
+        8,
+        2,
+        2,
+        7,
+        7,
+        8
+      ],
+      "expected_pages": [
+        6
+      ],
+      "missing_keywords": [
+        "Monodepth2"
+      ],
+      "extractor_field": "results",
+      "failure_reason": "se negó a responder teniendo la respuesta en el paper"
+    },
+    {
+      "case_id": "main-result",
+      "question": "¿Cuáles son los resultados principales del paper?",
+      "passed": true,
+      "answered": true,
+      "answer": "Basado en el contexto proporcionado, los resultados principales del paper son los siguientes:\n\n*   **Superioridad del método propuesto:** El método de auto-supervisión única vista (LightDepth) ofrece resultados notables, superando a las arquitecturas de auto-supervisión típicas que suelen tener un rendimiento inferior a las supervisadas. Específicamente, el LightDepth tiene un MedAE mejor que la supervisión con Ground Truth (GT) de profundidad, aunque su RMSE es peor, lo que sugiere que los errores son mejores en la mayor parte de la distribución, con algunas regiones de error grande donde la supervisión GT tiene ventaja [Página 6].\n*   **Eliminación del desplazamiento de dominio (Domain Shift):** La auto-supervisión de una sola vista elimina completamente el efecto del desplazamiento de dominio, permitiendo que los modelos se entrenen directamente en el dominio objetivo. Además, el rendimiento de los modelos con desplazamiento de dominio después de aplicar Transferencia de Dominio (TTR) coincide con el rendimiento de los modelos sin desplazamiento de dominio [Página 7].\n*   **Generalización mejorada:** El modelo entrenado con auto-supervisión ligera (LightDepth) y sin TTR generaliza significativamente mejor a los datos C3VD que el modelo supervisado con GT de profundidad, ya que el modelo LightDepth está más cerca de los fenómenos físicos [Página 7].\n*   **Resultados cualitativos en datos reales:** En imágenes reales del colon humano (dataset EndoMapper), se recuperan detalles con gran precisión, como mapas normales que muestran la forma tubular, mapas de profundidad que reflejan discontinuidades en las haustras, albedos que capturan vasos sanguíneos, y colores de burbujas y fluidos que hacen plausible la reconstrucción 3D [Página 7].\n*   **Métricas de calidad de imagen:** Las métricas sobre la calidad de la imagen renderizada sugieren la fortaleza de la señal de auto-supervisión, mostrando una mejora en el caso de TTR [Página 6].\n*   **Comparación con baselines:** Los baselines de auto-supervisión multivista (Monodepth2 y CADepth) tienen un pobre rendimiento en los datos presentados, siendo peor en comparación con el método propuesto [Página 6].",
+      "retrieved_pages": [
+        6,
+        7,
+        1,
+        7,
+        7,
+        1,
+        6,
+        5
+      ],
+      "expected_pages": [
+        6,
+        7
+      ],
+      "missing_keywords": [],
+      "extractor_field": "results",
+      "failure_reason": null
+    },
+    {
+      "case_id": "limitations",
+      "question": "¿Qué limitaciones reconocen los autores de su propio método?",
+      "passed": true,
+      "answered": true,
+      "answer": "Basado en el contexto proporcionado, los autores reconocen las siguientes limitaciones de su método:\n\n1.  **Predicciones de profundidad a escala (up-to-scale):** Las predicciones de profundidad son relativas y no absolutas. Incluso si se conociera la ganancia automática de la cámara, estimar la escala real es difícil debido a la dificultad para aprender la escala del albedo. Además, otros métodos tampoco garantizan una estimación precisa de la escala [Fragmento 3 - página 7].\n2.  **Suposición de reflectancia Lambertiana:** El método asume que la reflectancia Lambertiana es predominante, lo que impide tener en cuenta adecuadamente las reflexiones especulares y los píxeles sobreexpuestos que estas producen. Esto se identifica como una fuente potencial de error y hace que el método no explote la información útil que las especularidades proporcionan sobre las normales [Fragmento 4 - página 4].\n3.  **Modelo básico para especularidades:** Para las áreas donde no se cumple la suposición Lambertiana, utilizan un modelo básico para capturar las especularidades, sugiriendo que futuras investigaciones podrían aplicar modelos fotométricos más sofisticados, como el modelo Phong [Fragmento 7 - página 8].",
+      "retrieved_pages": [
+        3,
+        5,
+        7,
+        4,
+        5,
+        7,
+        8,
+        6
+      ],
+      "expected_pages": [
+        7,
+        8
+      ],
+      "missing_keywords": [],
+      "extractor_field": null,
+      "failure_reason": null
+    },
+    {
+      "case_id": "code-availability-absent",
+      "question": "¿El paper menciona si el código está disponible públicamente, por ejemplo en un repositorio?",
+      "passed": true,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para responder si el código está disponible públicamente.",
+      "retrieved_pages": [
+        1,
+        9,
+        7,
+        5,
+        1,
+        7,
+        6,
+        7
+      ],
+      "expected_pages": [],
+      "missing_keywords": [],
+      "extractor_field": "code_availability",
+      "failure_reason": null
+    },
+    {
+      "case_id": "result-variation-absent",
+      "question": "¿Los resultados se reportan con desviación estándar, error bars o intervalos de confianza?",
+      "passed": true,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para determinar si los resultados se reportan con desviación estándar, error bars o intervalos de confianza. Los fragmentos muestran tablas con métricas puntuales (como MAE, MedAE, RMSE) pero no mencionan medidas de dispersión estadística como desviación estándar o intervalos de confianza.",
+      "retrieved_pages": [
+        6,
+        6,
+        7,
+        5,
+        7,
+        5,
+        7,
+        6
+      ],
+      "expected_pages": [],
+      "missing_keywords": [],
+      "extractor_field": "result_variation",
+      "failure_reason": null
+    },
+    {
+      "case_id": "out-of-scope",
+      "question": "¿Qué precisión obtiene el método en imágenes de resonancia magnética?",
+      "passed": true,
+      "answered": false,
+      "answer": "No tengo suficiente información en el contexto proporcionado para responder a la pregunta, ya que el texto se centra en imágenes de endoscopía (colonoscopia y gastroscopia) y no menciona imágenes de resonancia magnética.",
+      "retrieved_pages": [
+        3,
+        5,
+        4,
+        8,
+        5,
+        3,
+        7,
+        3
+      ],
+      "expected_pages": [],
+      "missing_keywords": [],
+      "extractor_field": null,
+      "failure_reason": null
+    }
+  ]
+}

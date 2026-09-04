@@ -107,6 +107,7 @@ Crea un fichero `.env` en la raíz (está en `.gitignore`) con:
 GROQ_API_KEY=          # obligatorio — https://console.groq.com/keys
 GROQ_MODEL=            # opcional — por defecto, el de config.py
 GROQ_REASONING_EFFORT= # `none` si el modelo razona (Qwen); vacío si no (Llama)
+GROQ_MAX_TOKENS=       # opcional — tope de salida por respuesta, 800 por defecto
 CHROMA_DIR=            # opcional — por defecto data/chroma
 ```
 
@@ -184,7 +185,7 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 - **La calidad del informe depende de la recuperación**: el RAG puede no traer la sección de método y el checklist lo marca como no reportado. Una ausencia puede ser del recuperador y no del paper.
 - **La cita solo cubre lo que se puede comprobar léxicamente.** Las páginas que se citan son aquellas cuyo texto contiene las cifras y siglas del dato; una afirmación en prosa, sin nada contrastable, cae al criterio antiguo (el fragmento más relevante) y puede señalar de más.
 - **El Agente Rigor decide `CUMPLE` vs `PARCIAL` por longitud de la respuesta**, una heurística sin validar más allá del primer paper real. La solución estable es salida estructurada validada (Sprint 5).
-- **La cuota gratuita de Groq son 200.000 tokens/día y cada evaluación completa consume ~1/6.** Condiciona cuántos experimentos caben en un día y cómo se montará el CI.
+- **El tier gratuito de Groq tiene tres límites distintos**: 200.000 tokens al día, 8.000 por minuto y 1.000 de salida por minuto. El cliente reintenta respetando `Retry-After` y acota la salida con `GROQ_MAX_TOKENS`, pero condiciona cuántos experimentos caben en un día y cómo se monta el CI.
 - `--analyze` cuesta 9 consultas al RAG y 9 llamadas al LLM por paper — una por campo. Agrupar campos en menos llamadas está pendiente de valorar.
 - `SimplePDFParser` no detecta secciones reales, solo páginas — un `GrobidParser` con estructura real es una posible mejora futura, no implementada en este sprint.
 - PDFs escaneados sin texto extraíble no están soportados; haría falta añadir OCR.

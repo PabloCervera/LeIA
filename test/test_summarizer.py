@@ -29,7 +29,7 @@ def make_evaluation(statuses: dict[str, ChecklistStatus], paper_id: str = "paper
     return EvaluationResult(
         paper_id=paper_id,
         items=[
-            ChecklistItemEvaluation(item=item, status=status, justification=f"just-{item}", page=1)
+            ChecklistItemEvaluation(item=item, status=status, justification=f"just-{item}", pages=(1,))
             for item, status in statuses.items()
         ],
     )
