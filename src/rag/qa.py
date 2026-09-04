@@ -14,6 +14,15 @@ Indica siempre la fuente de la respuesta con el número de página.
 
 NO_CONTEXT_MESSAGE = "No tengo suficiente contexto en este paper para responder con confianza."
 
+# Línea que se añade al prompt solo cuando el contexto abarca varios papers.
+# Se deja fuera del SYSTEM_PROMPT a propósito: con un solo paper sobra, y
+# cambiarlo movería una medida que ya está tomada sobre el dataset dorado.
+MULTI_PAPER_RULE = (
+    "\nEl contexto viene de varios papers distintos. Di siempre de qué paper "
+    "sale cada afirmación, y no mezcles datos de papers distintos como si "
+    "fueran del mismo.\n"
+)
+
 
 # Marcadores de "esto el paper no lo dice". El SYSTEM_PROMPT obliga al modelo a
 # declararlo cuando el contexto no basta, pero lo hace en prosa libre: no hay
@@ -68,10 +77,14 @@ class Source:
 
     Sale siempre del chunk recuperado, nunca de lo que el LLM diga que citó:
     así el usuario puede verificar la respuesta por su cuenta.
+
+    Lleva el `paper_id` porque una pregunta puede abarcar varios papers, y
+    entonces "página 6" a secas no basta para ir a comprobarlo.
     """
 
     page: int
     snippet: str
+    paper_id: str = ""
 
 
 @dataclass
@@ -85,7 +98,7 @@ class Answer:
 
 def answer_question(
     question: str,
-    paper_id: str,
+    paper_id: str | list[str] | None,
     store: ChromaStore,
     llm: GroqClient,
     top_k: int = DEFAULT_TOP_K,
@@ -104,6 +117,12 @@ def answer_question(
     `system_prompt` permite a un agente pedir otro formato de respuesta sin
     duplicar el montaje del contexto ni la construcción de las fuentes. Lo usa
     el Extractor para resolver varios campos en una sola llamada.
+
+    `paper_id` acepta uno, varios o ninguno. Cuando la respuesta acaba
+    apoyándose en más de un paper, el contexto identifica de cuál viene cada
+    fragmento y se le pide al modelo que lo diga. Con un solo paper el prompt
+    queda exactamente igual que antes, para no mover una medida que ya está
+    tomada.
     """
     chunks: list[RetrievedChunk] = store.query(
         question, top_k=top_k, paper_id=paper_id, include_references=include_references
@@ -112,19 +131,25 @@ def answer_question(
     if not chunks:
         return Answer(question=question, answer=NO_CONTEXT_MESSAGE, sources=[])
 
+    varios_papers = len({chunk.paper_id for chunk in chunks}) > 1
+
     context_parts = []
     for index, chunk in enumerate(chunks, start=1):
-        context_parts.append(f"[Fragmento {index} - página {chunk.page}] {chunk.text}")
+        origen = f"{chunk.paper_id}, página {chunk.page}" if varios_papers else f"página {chunk.page}"
+        context_parts.append(f"[Fragmento {index} - {origen}] {chunk.text}")
 
     context = "\n\n".join(context_parts)
 
     messages = [
-        {"role": "system", "content": system_prompt},
+        {"role": "system", "content": system_prompt + (MULTI_PAPER_RULE if varios_papers else "")},
         {"role": "user", "content": f"Contexto:\n{context}\n\nPregunta: {question}"},
     ]
 
     answer_text = llm.chat(messages)
-    sources = [Source(page=chunk.page, snippet=_snippet(chunk.text)) for chunk in chunks]
+    sources = [
+        Source(page=chunk.page, snippet=_snippet(chunk.text), paper_id=chunk.paper_id)
+        for chunk in chunks
+    ]
 
     return Answer(question=question, answer=answer_text, sources=sources) 
 

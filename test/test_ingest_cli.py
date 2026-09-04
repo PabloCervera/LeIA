@@ -14,7 +14,9 @@ from src.agents.verifier import run_verifier
 from src.ingest_cli import (
     _clean_answer,
     _shorten,
+    parse_paper_ids,
     print_report,
+    require_any_ingested,
     require_ingested,
     slugify,
 )
@@ -29,6 +31,8 @@ class FakeStore:
 
     def count(self, paper_id: str | None = None) -> int:
         self.count_calls.append(paper_id)
+        if paper_id is None:
+            return sum(self._counts.values())
         return self._counts.get(paper_id, 0)
 
 
@@ -252,3 +256,51 @@ def test_the_report_warns_when_the_model_broke_the_format(capsys) -> None:
 
     assert "AVISO" in salida
     assert "experimentos" in salida
+
+
+# --- selección de papers ------------------------------------------------------
+
+
+def test_no_paper_id_means_search_everything() -> None:
+    """Sin esto no habría forma de preguntar a la biblioteca entera."""
+    assert parse_paper_ids(None) is None
+    assert parse_paper_ids("") is None
+
+
+def test_one_paper_id_stays_a_single_string() -> None:
+    assert parse_paper_ids("lightdepth") == "lightdepth"
+
+
+def test_several_paper_ids_become_a_list() -> None:
+    """"Uno o varios": preguntar a un subconjunto sin elegir entre un paper
+    y toda la biblioteca."""
+    assert parse_paper_ids("lightdepth,nrslam") == ["lightdepth", "nrslam"]
+
+
+def test_spaces_around_the_commas_are_tolerated() -> None:
+    """Se teclea a mano; exigir el formato exacto sería innecesario."""
+    assert parse_paper_ids(" lightdepth , nrslam ") == ["lightdepth", "nrslam"]
+
+
+def test_an_empty_library_is_reported_as_such(capsys) -> None:
+    """Preguntar sin papers devolvía "no tengo contexto", que suena a que el
+    paper no lo dice en vez de a que no hay papers."""
+    store = FakeStore({})
+
+    with pytest.raises(SystemExit) as exit_info:
+        require_any_ingested(store, None)
+
+    assert "ningún paper ingestado" in str(exit_info.value.code)
+
+
+def test_every_named_paper_must_exist() -> None:
+    """Un id mal escrito entre varios se comería en silencio: el resto
+    respondería y nadie notaría que falta uno."""
+    store = FakeStore({"lightdepth": 10})
+
+    with pytest.raises(SystemExit):
+        require_any_ingested(store, ["lightdepth", "no-existe"])
+
+
+def test_searching_everything_only_needs_something_ingested() -> None:
+    require_any_ingested(FakeStore({"lightdepth": 10}), None)  # no debe lanzar

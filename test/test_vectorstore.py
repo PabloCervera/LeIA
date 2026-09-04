@@ -235,3 +235,52 @@ def test_list_papers_counts_the_bibliography_too(store) -> None:
     )
 
     assert store.list_papers()[0].chunks == 2
+
+
+# --- búsqueda en uno, varios o todos los papers -------------------------------
+
+
+def tres_papers(store) -> None:
+    """Indexa un chunk en cada uno de tres papers distintos."""
+    for paper in ("a", "b", "c"):
+        store.add_chunks([
+            Chunk(id=f"{paper}1", paper_id=paper, text=f"contenido del paper {paper}",
+                  page=1, section=SECTION_BODY, chunk_index=0)
+        ])
+
+
+def test_query_without_paper_id_searches_everything(store) -> None:
+    """Es lo que permite preguntar a la biblioteca entera."""
+    tres_papers(store)
+
+    resultados = store.query("contenido", top_k=10)
+
+    assert {c.paper_id for c in resultados} == {"a", "b", "c"}
+
+
+def test_query_with_a_list_searches_only_those_papers(store) -> None:
+    """"Uno o varios": poder preguntar a un subconjunto sin elegir entre un
+    paper y toda la biblioteca."""
+    tres_papers(store)
+
+    resultados = store.query("contenido", top_k=10, paper_id=["a", "c"])
+
+    assert {c.paper_id for c in resultados} == {"a", "c"}
+
+
+def test_query_with_a_single_string_still_filters_to_one(store) -> None:
+    tres_papers(store)
+
+    resultados = store.query("contenido", top_k=10, paper_id="b")
+
+    assert {c.paper_id for c in resultados} == {"b"}
+
+
+def test_an_empty_list_of_papers_searches_everything(store) -> None:
+    """Una lista vacía no puede significar "ningún paper": eso no devolvería
+    nada y se leería como que la biblioteca está vacía."""
+    tres_papers(store)
+
+    resultados = store.query("contenido", top_k=10, paper_id=[])
+
+    assert {c.paper_id for c in resultados} == {"a", "b", "c"}

@@ -210,3 +210,53 @@ def test_the_deterministic_no_context_message_is_also_a_refusal() -> None:
     """Las dos formas de negativa del sistema tienen que reconocerse igual:
     la del modelo en prosa y la determinista de answer_question."""
     assert is_refusal(NO_CONTEXT_MESSAGE)
+
+
+# --- respuestas que abarcan varios papers -------------------------------------
+
+
+def multi_paper_chunks() -> list[RetrievedChunk]:
+    """Fragmentos recuperados de dos papers distintos."""
+    return [
+        RetrievedChunk(text="usa C3VD", paper_id="lightdepth", page=5, score=0.1),
+        RetrievedChunk(text="usa EndoMapper", paper_id="nrslam", page=3, score=0.2),
+    ]
+
+
+def test_every_source_says_which_paper_it_came_from() -> None:
+    """Con varios papers, "página 6" a secas no basta para ir a comprobarlo."""
+    store = FakeStore(multi_paper_chunks())
+
+    answer = answer_question("¿qué datasets?", paper_id=None, store=store, llm=FakeLLM())
+
+    assert [s.paper_id for s in answer.sources] == ["lightdepth", "nrslam"]
+
+
+def test_the_context_identifies_the_paper_when_there_is_more_than_one() -> None:
+    """Sin esto el modelo no puede atribuir cada dato a su paper."""
+    llm = FakeLLM()
+
+    answer_question("¿qué datasets?", paper_id=None, store=FakeStore(multi_paper_chunks()), llm=llm)
+
+    contexto = llm.chat_calls[0][1]["content"]
+    assert "lightdepth, página 5" in contexto
+    assert "nrslam, página 3" in contexto
+
+
+def test_the_model_is_told_to_attribute_each_claim() -> None:
+    llm = FakeLLM()
+
+    answer_question("¿qué datasets?", paper_id=None, store=FakeStore(multi_paper_chunks()), llm=llm)
+
+    assert "varios papers" in llm.chat_calls[0][0]["content"]
+
+
+def test_with_a_single_paper_the_prompt_stays_exactly_as_before() -> None:
+    """Deliberado: el dataset dorado se midió con este prompt, y cambiarlo
+    invalidaría la línea base sin ganar nada."""
+    llm = FakeLLM()
+
+    answer_question("una pregunta", paper_id="paper-a", store=FakeStore(make_retrieved([("t", 1)])), llm=llm)
+
+    assert llm.chat_calls[0][0]["content"] == SYSTEM_PROMPT
+    assert "página 1]" in llm.chat_calls[0][1]["content"]

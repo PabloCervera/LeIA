@@ -2,7 +2,7 @@
 
 > Un **LE**ctor con **IA**: asistente para revisión de literatura científica, con RAG citado a nivel de página. Segundo proyecto de portfolio, complementario a VigIA.
 
-**Estado actual: Sprints 1 a 3 completos.** Pipeline de RAG funcionando de extremo a extremo — ingesta de un PDF, chunking, embeddings, indexado en una base vectorial y preguntas en lenguaje natural con respuesta basada únicamente en el contenido del paper, citando la página de cada fuente usada. Sobre ese pipeline, el Sprint 2 añade tres agentes orquestados con LangGraph (Extractor, Rigor y Resumen) detrás de `--analyze`: extraen los datos del paper campo a campo, los evalúan contra un subconjunto del *ML Reproducibility Checklist* y producen un informe con las páginas citadas. El Sprint 3 añade la infraestructura de evaluación: un dataset dorado anotado a mano, un runner que puntúa el sistema contra él, una evaluación de solo recuperación que no gasta LLM, y QASPER convertido para medir con cientos de papers en vez de uno. Y añade el **Agente Verificador**, que contrasta cada dato del informe contra la página que dice citar antes de enseñarlo. El Comparador y la observabilidad llegan después — ver [Roadmap](#roadmap).
+**Estado actual: Sprints 1 a 3 completos, Sprint 4 en curso.** Pipeline de RAG funcionando de extremo a extremo — ingesta de un PDF, chunking, embeddings, indexado en una base vectorial y preguntas en lenguaje natural con respuesta basada únicamente en el contenido del paper, citando la página de cada fuente usada. Sobre ese pipeline, el Sprint 2 añade tres agentes orquestados con LangGraph (Extractor, Rigor y Resumen) detrás de `--analyze`: extraen los datos del paper campo a campo, los evalúan contra un subconjunto del *ML Reproducibility Checklist* y producen un informe con las páginas citadas. El Sprint 3 añade la infraestructura de evaluación: un dataset dorado anotado a mano, un runner que puntúa el sistema contra él, una evaluación de solo recuperación que no gasta LLM, y QASPER convertido para medir con cientos de papers en vez de uno. Y añade el **Agente Verificador**, que contrasta cada dato del informe contra la página que dice citar antes de enseñarlo. El Comparador y la observabilidad llegan después — ver [Roadmap](#roadmap).
 
 ---
 
@@ -122,8 +122,14 @@ python -m src.ingest_cli --pdf ruta/al/paper.pdf
 # Ver qué papers hay ingestados y con qué identificador
 python -m src.ingest_cli --list
 
-# Preguntar sobre un paper ya ingestado
+# Preguntar sobre un paper concreto
 python -m src.ingest_cli --ask "¿Cuál es la metodología?" --paper-id mi-paper
+
+# Preguntar a TODOS los papers ingestados (cada fuente dice de cuál sale)
+python -m src.ingest_cli --ask "¿Qué métricas de evaluación se usan?"
+
+# O a un subconjunto
+python -m src.ingest_cli --ask "¿Qué datasets usan?" --paper-id lightdepth,nrslam
 
 # Informe completo de reproducibilidad (Extractor -> Rigor -> Resumen)
 python -m src.ingest_cli --analyze --paper-id mi-paper
@@ -189,7 +195,7 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 - `--analyze` cuesta 3 llamadas al LLM por paper: los 9 campos se agrupan por afinidad en tres consultas. Se comprobó antes de hacerlo que agrupar no pierde recuperación (cobertura de páginas 12/13 en ambos casos).
 - `SimplePDFParser` no detecta secciones reales, solo páginas — un `GrobidParser` con estructura real es una posible mejora futura, no implementada en este sprint.
 - PDFs escaneados sin texto extraíble no están soportados; haría falta añadir OCR.
-- Un único paper por consulta — el modo multi-paper (comparación entre varios documentos) llega en el Sprint 4.
+- Se puede preguntar a varios papers a la vez, pero **la tabla comparativa y la detección de contradicciones todavía no están** — llegan en lo que queda del Sprint 4.
 
 ## Roadmap
 
@@ -198,7 +204,7 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 | 1 | Pipeline RAG de extremo a extremo | Completo |
 | 2 | Agentes Extractor, Rigor y Resumen con LangGraph | Completo |
 | 3 | Agente Verificador, evals con QASPER + Ragas, CI | Completo |
-| 4 | Agente Comparador multi-paper, Langfuse, coste por request | No iniciado |
+| 4 | Agente Comparador multi-paper, Langfuse, coste por request | **En curso** |
 | 5 | Guardrails (Pydantic, prompt injection), FastAPI, Docker, despliegue | No iniciado |
 | 6 | Fine-tuning con LoRA (opcional) | No iniciado |
 

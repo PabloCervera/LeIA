@@ -57,6 +57,35 @@ def list_papers() -> None:
         print(f"  {paper.paper_id:<{ancho}}  {titulo:<52}  {paper.pages:>3} pág")
 
 
+def parse_paper_ids(valor: str | None) -> str | list[str] | None:
+    """Interpreta `--paper-id`: uno, varios separados por coma, o ninguno.
+
+    Sin valor devuelve None, que en el store significa "busca en todo lo
+    ingestado". Con comas devuelve la lista, para preguntar a un subconjunto
+    sin tener que elegir entre un paper y la biblioteca entera.
+    """
+    if not valor:
+        return None
+    ids = [parte.strip() for parte in valor.split(",") if parte.strip()]
+    return ids[0] if len(ids) == 1 else ids
+
+
+def require_any_ingested(store: ChromaStore, paper_ids: str | list[str] | None) -> None:
+    """Corta si no hay nada que consultar, con el mensaje que corresponda.
+
+    Mismo criterio fail-fast que `require_ingested`: sin esto, preguntar a una
+    biblioteca vacía devuelve "no tengo contexto", que suena a que el paper no
+    lo dice en vez de a que no hay papers.
+    """
+    if paper_ids is None:
+        if store.count() == 0:
+            sys.exit("No hay ningún paper ingestado. Ingesta uno con: --pdf ruta/al/paper.pdf")
+        return
+
+    for paper_id in [paper_ids] if isinstance(paper_ids, str) else paper_ids:
+        require_ingested(store, paper_id)
+
+
 def require_ingested(store: ChromaStore, paper_id: str) -> None:
     """Corta si `paper_id` no tiene ni un chunk en la vector DB.
 
@@ -115,6 +144,27 @@ def _print_field(etiqueta: str, valor: str, paginas, ancho: int) -> None:
     cita = _cita(paginas)
     relleno = "." * max(2, ancho + 2 - len(etiqueta))
     print(f"  {etiqueta} {relleno} {_shorten(_clean_answer(valor), 62)}{cita}")
+
+
+def print_sources(sources) -> None:
+    """Lista las fuentes de una respuesta, agrupadas por paper.
+
+    El identificador del paper solo se enseña cuando la respuesta se apoya en
+    más de uno: con uno solo sería ruido, y ya está en la línea de comandos.
+    """
+    if not sources:
+        return
+
+    varios = len({source.paper_id for source in sources}) > 1
+    print("\nFuentes:")
+    if not varios:
+        for source in sources:
+            print(f"  - página {source.page}: {_shorten(source.snippet, 90)}")
+        return
+
+    ancho = max(len(source.paper_id) for source in sources)
+    for source in sources:
+        print(f"  - {source.paper_id:<{ancho}}  pág. {source.page:<3}  {_shorten(source.snippet, 70)}")
 
 
 def analyze(paper_id: str, llm) -> None:
@@ -235,8 +285,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Ingesta y consulta de papers en LeIA")
     parser.add_argument("--pdf", type=Path, help="Ruta del PDF a ingestar")
     parser.add_argument("--list", action="store_true", help="Lista los papers ya ingestados")
-    parser.add_argument("--paper-id", help="Identificador del paper; con --pdf se deduce del nombre del fichero")
-    parser.add_argument("--ask", help="Pregunta a responder usando el paper ya ingestado")
+    parser.add_argument(
+        "--paper-id",
+        help="Identificador del paper. Con --pdf se deduce del nombre del fichero; "
+             "con --ask admite varios separados por comas, y si se omite busca en todos",
+    )
+    parser.add_argument(
+        "--ask",
+        help="Pregunta a responder. Sin --paper-id busca en todos los papers ingestados",
+    )
     parser.add_argument("--analyze", action="store_true", help="Ejecuta el flujo completo de agentes (Extractor -> Rigor -> Resumen) sobre el paper ya ingestado")
     args = parser.parse_args()
 
@@ -245,25 +302,21 @@ def main() -> None:
         return
 
     if args.ask:
-        if not args.paper_id:
-            sys.exit("--ask necesita también --paper-id: hay que saber en qué paper buscar.")
+        paper_ids = parse_paper_ids(args.paper_id)
 
         # GroqError cubre tanto la API key ausente (constructor) como el fallo
         # de la API durante la llamada -- ver jerarquía en llm/groq_client.py.
         try:
             llm = GroqClient()
             store = ChromaStore(embedder=SentenceTransformerEmbedder())
-            require_ingested(store, args.paper_id)
+            require_any_ingested(store, paper_ids)
 
-            result = answer_question(args.ask, paper_id=args.paper_id, store=store, llm=llm)
+            result = answer_question(args.ask, paper_id=paper_ids, store=store, llm=llm)
         except GroqError as error:
             sys.exit(str(error))
 
         print(result.answer)
-        if result.sources:
-            print("\nFuentes:")
-            for source in result.sources:
-                print(f"  - página {source.page}: {source.snippet}")
+        print_sources(result.sources)
         return
 
     if args.analyze:

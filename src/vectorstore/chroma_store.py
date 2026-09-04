@@ -185,10 +185,15 @@ class ChromaStore:
         self,
         question: str,
         top_k: int = DEFAULT_TOP_K,
-        paper_id: str | None = None,
+        paper_id: str | list[str] | None = None,
         include_references: bool = False,
     ) -> list[RetrievedChunk]:
         """Devuelve los `top_k` chunks más relevantes para `question`.
+
+        `paper_id` acepta uno, varios o ninguno: con una cadena busca en ese
+        paper, con una lista en ese conjunto, y sin nada en todo lo ingestado.
+        Cuando abarca varios, los `top_k` se reparten por relevancia y no a
+        partes iguales: si un paper no tiene nada que decir, no ocupa sitio.
 
         Por defecto excluye la bibliografía: ninguna pregunta sobre el
         contenido del paper se responde con la lista de referencias, y medido
@@ -203,8 +208,10 @@ class ChromaStore:
         }
 
         conditions: list[dict] = []
-        if paper_id is not None:
+        if isinstance(paper_id, str):
             conditions.append({"paper_id": paper_id})
+        elif paper_id:
+            conditions.append({"paper_id": {"$in": list(paper_id)}})
         if not include_references:
             conditions.append({"section": {"$ne": SECTION_REFERENCES}})
 

@@ -18,7 +18,9 @@ Cerrado en la última sesión: los dos supuestos sobre LangGraph confirmados con
 
 **Sprint 3 — cerrado.** Infraestructura de evaluación construida y funcionando: dataset dorado anotado a mano, runner con LLM, runner de solo recuperación (sin LLM), QASPER convertido e ingestado, Ragas conectado con sus métricas sin LLM, **Agente Verificador** en el grafo y **CI en GitHub Actions**. Hay línea base medida y tres experimentos cerrados. Ejecutarlo todo contra la API real destapó **5 bugs** (15 a 19) y un fallo de diseño en las citas, ya arreglado: se citan las páginas que de verdad respaldan cada dato. `top_k=8` es el valor por defecto, medido end-to-end. Ver secciones 4.8 a 4.12.
 
-**Sprints 4 a 6 — no iniciados**, solo diseñados a nivel de alcance en el roadmap original.
+**Sprint 4 — en curso.** Preguntar a varios papers a la vez ya funciona (`--ask` sin `--paper-id` busca en toda la biblioteca). Queda la tabla comparativa y la detección de contradicciones. Ver sección 5.
+
+**Sprints 5 y 6 — no iniciados**, solo diseñados a nivel de alcance en el roadmap original.
 
 ---
 
@@ -481,7 +483,7 @@ Es lo que el Verificador encontró: `metrics` citaba la página 6 y diez de sus 
 
 ### 4.10 Bugs nuevos (16 y 17)
 
-**16. La normalización numérica corrompía las cifras de las tablas.** Descrito en 4.8. Patrón: una heurística razonable sobre el papel (quitar separadores de millar) que se rompe con el formato real de un PDF. Es la tercera vez en el proyecto que pasa lo mismo — ver patrón 3 de la sección 6.
+**16. La normalización numérica corrompía las cifras de las tablas.** Descrito en 4.8. Patrón: una heurística razonable sobre el papel (quitar separadores de millar) que se rompe con el formato real de un PDF. Es la tercera vez en el proyecto que pasa lo mismo — ver patrón 3 de la sección 7.
 
 **17. El adaptador del juez ignoraba `n`.** `response_relevancy` pide varias generaciones y promedia; devolver una sola no da error, solo deja la métrica apoyada en una muestra. Ragas lo avisaba por consola (`LLM returned 1 generations instead of requested 3`) y el aviso pasaba desapercibido entre el ruido. **Fix**: honrar `n`, a costa de n llamadas.
 
@@ -602,7 +604,7 @@ Idéntico. Agrupar pierde una página en `dataset` y gana una en `methodology`: 
 
 Los dos salieron de la propia agrupación, y los dos se midieron antes de tocar nada.
 
-**1. El fallo de formato ya no se disfraza de paper vacío.** La agrupación introdujo un riesgo nuevo: si el modelo deja de poner las etiquetas, el troceo devuelve vacío y el informe sale entero en "no especificado" — igual que un paper que no reporta nada. Es el patrón 2 de la sección 6 otra vez, y esta vez lo habría metido yo.
+**1. El fallo de formato ya no se disfraza de paper vacío.** La agrupación introdujo un riesgo nuevo: si el modelo deja de poner las etiquetas, el troceo devuelve vacío y el informe sale entero en "no especificado" — igual que un paper que no reporta nada. Es el patrón 2 de la sección 7 otra vez, y esta vez lo habría metido yo.
 
 `ExtractionResult` lleva ahora `unparsed_groups`, y el CLI avisa. La distinción que importa está en el código: un grupo cuya respuesta es una negativa **no** es un fallo de formato — que el paper calle es información; que el modelo no respete el formato es un error. Confundirlos haría el aviso inútil.
 
@@ -642,12 +644,44 @@ Sigue en 6 de 8 criterios y 6 de 6 datos verificados.
 
 ---
 
-## 5. Sprints 4 a 6 — no iniciados (alcance previsto)
-### Sprint 4 — Multi-paper y observabilidad
-- Agente Comparador (`src/agents/comparator.py`): tabla comparativa + detección de contradicciones entre 2-5 papers — RAG multi-hop, el salto de dificultad real frente al RAG de documento único que ya existe.
-- Observabilidad con **Langfuse** (self-host vía Docker) — tracing de cada llamada a agente/LLM.
-- Dashboard de coste: tokens y USD estimado por request, por agente, por modelo.
+## 5. Sprint 4 — en curso
 
+### 5.1 Preguntar a varios papers a la vez (2026-09-03)
+
+`--ask` sin `--paper-id` busca en todo lo ingestado; con varios separados por comas, en ese subconjunto. Es el primer trozo del Sprint 4 y la base sobre la que se apoyará el Comparador.
+
+**Hallazgo que cambió el planteamiento del sprint**: el Comparador **no necesita llamadas nuevas para la tabla comparativa**. Ya existe extracción estructurada por paper (`ExtractionResult`, 9 campos con sus citas), así que poner varias una al lado de otra es una función pura, gratis y determinista. Lo único que necesita LLM es la detección de contradicciones. Eso reordena el sprint: la tabla es barata, lo caro y arriesgado es lo semántico.
+
+**Decisiones cerradas:**
+
+- **Los `top_k` se reparten por relevancia, no a partes iguales.** Si un paper no tiene nada que decir sobre la pregunta, no ocupa sitio. Se comprobó con una pregunta de endoscopia sobre 51 papers: los 8 fragmentos salieron todos de LightDepth, que es el único del dominio — comportamiento correcto, no un fallo de cobertura.
+- **`paper_id` acepta uno, varios o ninguno.** El usuario pidió "uno o varios papers", y obligar a elegir entre un paper y la biblioteca entera se habría quedado corto. Una lista vacía se trata como "todos", no como "ninguno": lo segundo no devolvería nada y se leería como una biblioteca vacía.
+- **Con un solo paper, el prompt queda byte a byte como estaba.** El identificador del paper solo entra en el contexto, y la regla de atribución solo se añade al prompt de sistema, cuando los fragmentos vienen de más de uno. Es deliberado: el dataset dorado se midió con ese prompt y cambiarlo habría invalidado la línea base sin ganar nada. Hay un test que lo fija.
+- **`Source` lleva `paper_id`.** Con varios papers, "página 6" a secas no basta para ir a comprobarlo. El CLI solo lo muestra cuando hay más de uno; con uno sería ruido, y ya está en la línea de comandos.
+- **`require_any_ingested`**: preguntar con la biblioteca vacía devolvía "no tengo contexto", que suena a que el paper no lo dice en vez de a que no hay papers. Y si se nombran varios, todos tienen que existir: un id mal escrito entre tres se comería en silencio.
+
+**Probado de extremo a extremo** sobre los 51 papers ingestados. Una pregunta transversal ("¿qué métricas de evaluación se usan?") recuperó de tres papers distintos y el modelo atribuyó cada métrica al suyo:
+
+```
+Del paper qasper-1604.00400:  ROUGE, SERA, evaluación Pyramid
+Del paper qasper-1604.08504:  Precisión, Recall, F1
+Del paper qasper-1612.02482:  BLEU, evaluación humana
+
+Fuentes:
+  - qasper-1604.00400  pág. 13   Sera). Results revealed that in general…
+  - qasper-1604.08504  pág. 7    Evaluation Metrics The evaluating indicators…
+  - qasper-1612.02482  pág. 9    Results and Discussion The BLEU metric…
+```
+
+### 5.2 Lo que queda del Sprint 4
+
+1. **Tabla comparativa** (`--compare a b c`): función pura sobre varias `ExtractionResult`. Lo que hay que decidir y construir es la **persistencia de las extracciones**: hoy `--analyze` extrae, imprime y tira el resultado, así que comparar 3 papers los reextraería — 9 llamadas por comparación en vez de cero.
+2. **Detección de contradicciones**: lo más ambicioso y lo más difícil de hacer fiable. No hay ningún caso dorado de contradicción con el que evaluarlo, y está el riesgo de que invente desacuerdos donde solo hay matices.
+3. **Observabilidad (Langfuse) y panel de costes**: aplazados a propósito. Son observabilidad, no producto, y la prioridad acordada es el uso.
+
+---
+
+## 6. Sprints 5 y 6 — no iniciados (alcance previsto)
 ### Sprint 5 — Guardrails, streaming y despliegue
 - Validación estricta de esquema de salida en cada agente (Pydantic).
 - Filtro de prompt injection (heurístico + clasificador) — relevante porque el contenido llega desde PDFs, una superficie de entrada no totalmente controlada.
@@ -662,7 +696,7 @@ Sigue en 6 de 8 criterios y 6 de 6 datos verificados.
 
 ---
 
-## 6. Patrones que se repiten en los 19 bugs
+## 7. Patrones que se repiten en los 19 bugs
 
 Los 19 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprint 1), **3.5** (los 7 del Sprint 2) y **4.7**, **4.10** y **4.12** (los 5 del Sprint 3). Lo que sigue es la lectura de conjunto, que solo aparece al tener las dos tandas juntas — es la parte con más valor de todo el historial de bugs:
 
@@ -679,7 +713,7 @@ Los 19 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprin
 
 ---
 
-## 7. Metodología de trabajo seguida hasta ahora
+## 8. Metodología de trabajo seguida hasta ahora
 
 Cada módulo se ha construido con el mismo ciclo: explicación del concepto → el usuario escribe una primera versión → revisión detallada (a veces verificando con código ejecutado, no solo a ojo) → corrección de bugs reales encontrados → tests escritos por el usuario → revisión de los tests. Esto explica por qué el Sprint 1, aunque más lento que generar el código de golpe, ha producido un repositorio con bugs reales ya depurados y entendidos, no solo "código que compila".
 
