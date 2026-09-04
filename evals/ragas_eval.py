@@ -141,6 +141,7 @@ def score_sample(sample) -> tuple[float, float]:
     recall = NonLLMContextRecall()
 
     async def _run() -> tuple[float, float]:
+        """Lanza las dos métricas; Ragas solo expone la interfaz asíncrona."""
         return (
             await precision.single_turn_ascore(sample),
             await recall.single_turn_ascore(sample),
@@ -217,6 +218,7 @@ def score_sample_with_judge(sample, faithfulness, relevancy) -> tuple[float, flo
     require_ragas()
 
     async def _run() -> tuple[float, float]:
+        """Lanza las dos métricas; Ragas solo expone la interfaz asíncrona."""
         return (
             await faithfulness.single_turn_ascore(sample),
             await relevancy.single_turn_ascore(sample),

@@ -188,6 +188,14 @@ def print_report(paper_id: str, extraction, evaluation, summary, verification=No
         paginas = sorted({p for c in summary.citations for p in c.pages})
         print(f"\n  Páginas citadas: {', '.join(str(p) for p in paginas)}")
 
+    if getattr(extraction, "unparsed_groups", ()):
+        grupos = ", ".join(extraction.unparsed_groups)
+        print(
+            f"\n  AVISO: el modelo no respetó el formato en {grupos}. Los campos de"
+            f"\n  {'ese grupo' if len(extraction.unparsed_groups) == 1 else 'esos grupos'}"
+            " salen vacíos por un fallo de formato, no porque el paper calle."
+        )
+
     if verification is not None:
         print_verification(verification, ancho)
     print()

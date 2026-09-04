@@ -83,9 +83,34 @@ def supporting_pages(value: str, text_by_page: dict[int, str]) -> tuple[int, ...
     # para que cualquier página pareciese respaldar el dato. Un número concreto
     # sí señala un sitio. Las siglas solo deciden cuando no hay ninguna cifra.
     discriminantes = [t for t in tokens if any(c.isdigit() for c in t)] or list(tokens)
+    discriminantes = _drop_ubiquitous(discriminantes, text_by_page) or discriminantes
 
     return tuple(
         pagina
         for pagina in sorted(text_by_page)
         if any(appears_in(token, text_by_page[pagina]) for token in discriminantes)
     )
+
+
+def _drop_ubiquitous(tokens: list[str], text_by_page: dict[int, str]) -> list[str]:
+    """Descarta los tokens que están en todas las páginas candidatas.
+
+    Un token presente en todas no ayuda a elegir entre ellas, y arrastra la
+    cita hacia "media docena de páginas", que es tanto como no citar. El caso
+    real: la respuesta sobre metodología se apoyaba en "LightDepth" —el nombre
+    del propio método, presente en 8 de las 11 páginas del paper— y citaba 5.
+
+    No hace falta leer el documento entero para saberlo: basta con mirar si el
+    token distingue *dentro del conjunto candidato*, que es la única decisión
+    que hay que tomar aquí.
+
+    Devuelve vacío si todos resultan ubicuos; quien llama se queda entonces
+    con la lista original, porque no citar nada sería peor que citar de más.
+    """
+    if len(text_by_page) < 2:
+        return tokens
+    return [
+        token
+        for token in tokens
+        if not all(appears_in(token, texto) for texto in text_by_page.values())
+    ]

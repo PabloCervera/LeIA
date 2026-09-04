@@ -3,19 +3,23 @@
 Mismo criterio que test_qa.py: FakeStore/FakeLLM cumpliendo el contrato sin
 heredar de nada. Ningún test toca red, API real ni modelo de embeddings.
 """
+import re
+
 from src.agents.extractor import (
-    _QUESTIONS,
+    GROUPS,
     ExtractionResult,
     SourcedItem,
     _first_source,
     run_extractor,
+    split_by_field,
 )
 from src.rag.qa import NO_CONTEXT_MESSAGE, Answer, Source
 from src.vectorstore.chroma_store import RetrievedChunk
 
-# El Extractor lanza una pregunta por campo único, más una por metrics,
-# results e hyperparameters.
-EXPECTED_QUESTION_COUNT = len(_QUESTIONS) + 3
+# Una consulta por grupo, no por campo: los 9 campos se resuelven en 3
+# llamadas. Ver el comentario de GROUPS en extractor.py.
+EXPECTED_QUESTION_COUNT = len(GROUPS)
+TODOS_LOS_CAMPOS = tuple(campo for grupo in GROUPS for campo in grupo.fields)
 
 
 class FakeStore:
@@ -51,13 +55,25 @@ class FakeStore:
 
 
 class FakeLLM:
-    def __init__(self, answer: str = "respuesta del modelo"):
+    """Contesta con el formato etiquetado que pide el prompt de grupo.
+
+    Lee del propio mensaje qué apartados se le piden y devuelve el mismo valor
+    en todos, que es lo que necesita un test para no depender del contenido.
+    """
+
+    def __init__(self, answer: str = "respuesta del modelo", respeta_formato: bool = True):
         self._answer = answer
+        self._respeta_formato = respeta_formato
         self.chat_calls: list[list[dict]] = []
 
     def chat(self, messages: list[dict], temperature: float = 0.0, reasoning_effort: str | None = None) -> str:
         self.chat_calls.append(messages)
-        return self._answer
+        if not self._respeta_formato:
+            return self._answer
+        etiquetas = re.findall(r"^### (\w+)$", messages[-1]["content"], flags=re.MULTILINE)
+        if not etiquetas:
+            return self._answer
+        return "\n".join(f"### {campo}\n{self._answer}" for campo in etiquetas)
 
 
 def make_retrieved(texts_and_pages: list[tuple[str, int]], paper_id: str = "paper-a") -> list[RetrievedChunk]:
@@ -116,12 +132,16 @@ def test_run_extractor_returns_only_the_extraction_key() -> None:
     assert isinstance(update["extraction"], ExtractionResult)
 
 
-def test_run_extractor_asks_one_question_per_field() -> None:
+def test_run_extractor_makes_one_call_per_group_not_per_field() -> None:
+    """De 9 llamadas a 3. Con la cuota del tier gratuito no es un detalle:
+    una tanda de evaluación la agotaba."""
     store = FakeStore(make_retrieved([("contenido", 1)]))
+    llm = FakeLLM()
 
-    run_extractor(make_state(), vector_store=store, llm=FakeLLM())
+    run_extractor(make_state(), vector_store=store, llm=llm)
 
-    assert len(store.query_calls) == EXPECTED_QUESTION_COUNT
+    assert len(store.query_calls) == EXPECTED_QUESTION_COUNT == 3
+    assert len(llm.chat_calls) == 3
 
 
 def test_run_extractor_forwards_the_paper_id_of_the_state_to_every_query() -> None:
@@ -132,13 +152,9 @@ def test_run_extractor_forwards_the_paper_id_of_the_state_to_every_query() -> No
     assert {call["paper_id"] for call in store.query_calls} == {"paper-z"}
 
 
-def test_run_extractor_asks_different_questions_never_the_same_one_twice() -> None:
-    store = FakeStore(make_retrieved([("contenido", 1)]))
-
-    run_extractor(make_state(), vector_store=store, llm=FakeLLM())
-
-    questions = [call["question"] for call in store.query_calls]
-    assert len(set(questions)) == EXPECTED_QUESTION_COUNT
+def test_every_field_belongs_to_exactly_one_group() -> None:
+    """Un campo en dos grupos se pediría dos veces; en ninguno, jamás."""
+    assert len(TODOS_LOS_CAMPOS) == len(set(TODOS_LOS_CAMPOS)) == 9
 
 
 def test_run_extractor_fills_every_field_when_the_store_has_content() -> None:
@@ -147,7 +163,7 @@ def test_run_extractor_fills_every_field_when_the_store_has_content() -> None:
     extraction = run_extractor(make_state(), vector_store=store, llm=FakeLLM("un valor"))["extraction"]
 
     assert extraction.paper_id == "paper-a"
-    for field_name in _QUESTIONS:
+    for field_name in ("research_question", "methodology", "dataset"):
         assert getattr(extraction, field_name) == SourcedItem(value="un valor", pages=(6,))
     assert extraction.metrics == [SourcedItem(value="un valor", pages=(6,))]
     assert extraction.results == [SourcedItem(value="un valor", pages=(6,))]
@@ -162,7 +178,7 @@ def test_run_extractor_without_context_leaves_everything_empty_and_never_calls_t
 
     extraction = run_extractor(make_state(), vector_store=store, llm=llm)["extraction"]
 
-    for field_name in _QUESTIONS:
+    for field_name in ("research_question", "methodology", "dataset"):
         assert getattr(extraction, field_name) is None
     assert extraction.metrics == []
     assert extraction.results == []
@@ -220,4 +236,102 @@ def test_a_refused_field_never_ends_up_cited_as_a_source() -> None:
 
     extraction = run_extractor(make_state(), vector_store=store, llm=FakeLLM(REAL_REFUSALS[2]))["extraction"]
 
-    assert all(getattr(extraction, name) is None for name in _QUESTIONS)
+    assert all(
+        getattr(extraction, name) is None
+        for name in ("research_question", "methodology", "dataset")
+    )
+
+
+# --- troceo de la respuesta agrupada ------------------------------------------
+
+
+def test_each_labelled_section_becomes_its_own_field() -> None:
+    """Una llamada resuelve varios campos, pero cada uno conserva su texto y,
+    con él, su propia cita."""
+    respuesta = "### dataset\nUsa C3VD.\n\n### metrics\nMAE 4.37."
+
+    assert split_by_field(respuesta, ("dataset", "metrics")) == {
+        "dataset": "Usa C3VD.",
+        "metrics": "MAE 4.37.",
+    }
+
+
+def test_a_field_the_model_skipped_is_simply_absent() -> None:
+    """El resto de la extracción no tiene por qué caerse porque el modelo se
+    saltara un apartado."""
+    trozos = split_by_field("### dataset\nUsa C3VD.", ("dataset", "metrics"))
+
+    assert "metrics" not in trozos
+
+
+def test_text_before_the_first_label_is_ignored() -> None:
+    """Los modelos suelen abrir con un preámbulo que no pertenece a ningún
+    apartado."""
+    respuesta = "Claro, aquí tienes:\n\n### dataset\nUsa C3VD."
+
+    assert split_by_field(respuesta, ("dataset",)) == {"dataset": "Usa C3VD."}
+
+
+def test_a_label_that_was_not_asked_for_is_ignored() -> None:
+    """Si el modelo se inventa un apartado, no se cuela como campo."""
+    respuesta = "### dataset\nUsa C3VD.\n### inventado\nAlgo."
+
+    assert list(split_by_field(respuesta, ("dataset",))) == ["dataset"]
+
+
+def test_an_unlabelled_answer_yields_nothing() -> None:
+    """Sin etiquetas no hay forma de saber qué texto es de qué campo, y
+    adivinarlo sería peor que admitir que no se sabe."""
+    assert split_by_field("Una respuesta sin formato.", ("dataset",)) == {}
+
+
+def test_a_missing_field_is_discarded_by_the_refusal_check() -> None:
+    """Al modelo se le pide "No se menciona en el paper." para lo ausente, que
+    es justo lo que ya reconoce is_refusal: no hace falta un caso especial."""
+    store = FakeStore(make_retrieved([("contenido", 6)]))
+    llm = FakeLLM("No se menciona en el paper.")
+
+    extraction = run_extractor(make_state(), vector_store=store, llm=llm)["extraction"]
+
+    assert extraction.dataset is None
+    assert extraction.metrics == []
+
+
+# --- aviso de formato roto ----------------------------------------------------
+
+
+def test_a_group_the_model_did_not_label_is_recorded_as_unparsed() -> None:
+    """Sin esto, un fallo de formato produce un informe entero en "no
+    especificado", indistinguible de un paper que no reporta nada."""
+    store = FakeStore(make_retrieved([("contenido", 6)]))
+    llm = FakeLLM("Una respuesta larga y útil, pero sin ninguna etiqueta.", respeta_formato=False)
+
+    extraction = run_extractor(make_state(), vector_store=store, llm=llm)["extraction"]
+
+    assert set(extraction.unparsed_groups) == {g.name for g in GROUPS}
+
+
+def test_a_well_formatted_extraction_records_nothing() -> None:
+    store = FakeStore(make_retrieved([("contenido", 6)]))
+
+    extraction = run_extractor(make_state(), vector_store=store, llm=FakeLLM("un valor"))["extraction"]
+
+    assert extraction.unparsed_groups == ()
+
+
+def test_a_refusal_is_not_a_format_failure() -> None:
+    """Que el paper no diga nada es información; que el modelo no respete el
+    formato es un error. Confundirlos haría el aviso inútil."""
+    store = FakeStore(make_retrieved([("contenido", 6)]))
+    llm = FakeLLM("No se menciona en el paper.")
+
+    extraction = run_extractor(make_state(), vector_store=store, llm=llm)["extraction"]
+
+    assert extraction.unparsed_groups == ()
+
+
+def test_an_empty_store_is_not_a_format_failure() -> None:
+    """Sin contexto no se llega a llamar al LLM: no hay formato que romper."""
+    extraction = run_extractor(make_state(), vector_store=FakeStore([]), llm=FakeLLM())["extraction"]
+
+    assert extraction.unparsed_groups == ()

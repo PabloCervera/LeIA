@@ -61,7 +61,7 @@ leia/
 │   │   └── qa.py             # answer_question() — retrieve + prompt + respuesta citada
 │   ├── agents/                # Sprint 2 — grafo Extractor -> Rigor -> Resumen
 │   │   ├── state.py          # GraphState (TypedDict)
-│   │   ├── extractor.py      # SourcedItem, ExtractionResult — 9 consultas al RAG
+│   │   ├── extractor.py      # SourcedItem, ExtractionResult — 3 consultas agrupadas
 │   │   ├── rigor.py          # Checklist de reproducibilidad (función pura)
 │   │   ├── summarizer.py     # Informe final sin LLM (cero riesgo de alucinación)
 │   │   ├── evidence.py       # Qué es contrastable y en qué páginas aparece
@@ -186,7 +186,7 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 - **La cita solo cubre lo que se puede comprobar léxicamente.** Las páginas que se citan son aquellas cuyo texto contiene las cifras y siglas del dato; una afirmación en prosa, sin nada contrastable, cae al criterio antiguo (el fragmento más relevante) y puede señalar de más.
 - **El Agente Rigor decide `CUMPLE` vs `PARCIAL` por longitud de la respuesta**, una heurística sin validar más allá del primer paper real. La solución estable es salida estructurada validada (Sprint 5).
 - **El tier gratuito de Groq tiene tres límites distintos**: 200.000 tokens al día, 8.000 por minuto y 1.000 de salida por minuto. El cliente reintenta respetando `Retry-After` y acota la salida con `GROQ_MAX_TOKENS`, pero condiciona cuántos experimentos caben en un día y cómo se monta el CI.
-- `--analyze` cuesta 9 consultas al RAG y 9 llamadas al LLM por paper — una por campo. Agrupar campos en menos llamadas está pendiente de valorar.
+- `--analyze` cuesta 3 llamadas al LLM por paper: los 9 campos se agrupan por afinidad en tres consultas. Se comprobó antes de hacerlo que agrupar no pierde recuperación (cobertura de páginas 12/13 en ambos casos).
 - `SimplePDFParser` no detecta secciones reales, solo páginas — un `GrobidParser` con estructura real es una posible mejora futura, no implementada en este sprint.
 - PDFs escaneados sin texto extraíble no están soportados; haría falta añadir OCR.
 - Un único paper por consulta — el modo multi-paper (comparación entre varios documentos) llega en el Sprint 4.

@@ -90,6 +90,7 @@ def answer_question(
     llm: GroqClient,
     top_k: int = DEFAULT_TOP_K,
     include_references: bool = False,
+    system_prompt: str = SYSTEM_PROMPT,
 ) -> Answer:
     """Responde a `question` usando solo el contenido del paper indicado.
 
@@ -99,6 +100,10 @@ def answer_question(
 
     Por defecto no mira la bibliografía. Se activa con `include_references`
     para preguntas sobre las fuentes citadas por el propio paper.
+
+    `system_prompt` permite a un agente pedir otro formato de respuesta sin
+    duplicar el montaje del contexto ni la construcción de las fuentes. Lo usa
+    el Extractor para resolver varios campos en una sola llamada.
     """
     chunks: list[RetrievedChunk] = store.query(
         question, top_k=top_k, paper_id=paper_id, include_references=include_references
@@ -114,7 +119,7 @@ def answer_question(
     context = "\n\n".join(context_parts)
 
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system_prompt},
         {"role": "user", "content": f"Contexto:\n{context}\n\nPregunta: {question}"},
     ]
 

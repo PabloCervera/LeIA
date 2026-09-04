@@ -123,3 +123,41 @@ def test_an_acronym_carrying_a_digit_counts_as_discriminante() -> None:
     """"C3VD" es un nombre propio, no una etiqueta de categoría: señala un
     sitio concreto igual que lo haría una cifra."""
     assert supporting_pages("Se evaluó con C3VD", PAGINAS) == (6,)
+
+
+# --- tokens que no distinguen -------------------------------------------------
+
+
+PAPER_CON_NOMBRE = {
+    1: "LightDepth propone auto-supervisión de vista única.",
+    2: "LightDepth U-Net y LightDepth DPT son las dos arquitecturas.",
+    5: "Entrenamos LightDepth DPT con ResNet50.",
+    8: "LightDepth DPT en EndoMapper.",
+}
+
+
+def test_a_token_present_on_every_candidate_page_does_not_choose() -> None:
+    """Caso real: la respuesta sobre metodología se apoyaba en "LightDepth",
+    el nombre del propio método, presente en 8 de las 11 páginas, y acababa
+    citando 5. Un token que está en todas no ayuda a elegir entre ellas."""
+    paginas = supporting_pages("LightDepth usa DPT", PAPER_CON_NOMBRE)
+
+    assert paginas == (2, 5, 8)
+
+
+def test_when_every_token_is_ubiquitous_the_citation_is_kept() -> None:
+    """No citar nada sería peor que citar de más: si ningún token distingue,
+    se conserva lo que hay."""
+    paginas = supporting_pages("LightDepth es el método", PAPER_CON_NOMBRE)
+
+    assert paginas == (1, 2, 5, 8)
+
+
+def test_with_a_single_candidate_page_nothing_is_dropped() -> None:
+    """Con una sola página no hay entre qué elegir, así que la regla no aplica."""
+    assert supporting_pages("LightDepth", {1: PAPER_CON_NOMBRE[1]}) == (1,)
+
+
+def test_a_specific_figure_still_points_at_its_page() -> None:
+    """La regla no puede volverse contra los tokens que sí distinguen."""
+    assert supporting_pages("Usa ResNet50", PAPER_CON_NOMBRE) == (5,)

@@ -11,13 +11,15 @@ ahora solo estaban comprobados a mano:
 Si una futura versión de LangGraph rompe cualquiera de los dos, falla aquí y
 no en producción.
 """
-from src.agents.extractor import ExtractionResult, _QUESTIONS
+import re
+
+from src.agents.extractor import GROUPS, ExtractionResult
 from src.agents.orchestrator import build_graph, run
 from src.agents.rigor import ChecklistStatus, EvaluationResult
 from src.agents.summarizer import SummaryResult
 from src.vectorstore.chroma_store import RetrievedChunk
 
-EXPECTED_QUESTION_COUNT = len(_QUESTIONS) + 3
+EXPECTED_QUESTION_COUNT = len(GROUPS)
 
 # Respuesta por encima del umbral de _MIN_SUBSTANTIAL_LENGTH, para que los
 # ítems del checklist salgan CUMPLE y no PARCIAL.
@@ -60,8 +62,12 @@ class FakeLLM:
         self.chat_calls: list[list[dict]] = []
 
     def chat(self, messages: list[dict], temperature: float = 0.0, reasoning_effort: str | None = None) -> str:
+        """Responde con el formato etiquetado que pide el prompt de grupo."""
         self.chat_calls.append(messages)
-        return self._answer
+        etiquetas = re.findall(r"^### (\w+)$", messages[-1]["content"], flags=re.MULTILINE)
+        if not etiquetas:
+            return self._answer
+        return "\n".join(f"### {campo}\n{self._answer}" for campo in etiquetas)
 
 
 def store_with_content(page: int = 3) -> FakeStore:
@@ -107,7 +113,7 @@ def test_the_pages_cited_at_the_end_come_from_the_chunks_the_store_returned() ->
 
 
 def test_rigor_reads_what_the_extractor_wrote_not_the_store() -> None:
-    """El segundo nodo no vuelve a consultar el RAG: las 12 queries son todas
+    """El segundo nodo no vuelve a consultar el RAG: las consultas son todas
     del Extractor. Si Rigor consultase el store, habría más."""
     store = store_with_content()
 

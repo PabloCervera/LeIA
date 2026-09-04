@@ -231,3 +231,24 @@ def test_a_clean_verification_is_reported_in_one_line(capsys) -> None:
 
     assert "sin discrepancias" in salida
     assert "ATENCIÓN" not in salida
+
+
+def test_the_report_warns_when_the_model_broke_the_format(capsys) -> None:
+    """El aviso distingue "el paper no lo dice" de "el modelo no respetó el
+    formato": sin él, los dos casos se ven exactamente igual."""
+    extraction = ExtractionResult(
+        paper_id="prueba",
+        research_question=None, methodology=None, dataset=None,
+        code_availability=None, result_variation=None, compute_infrastructure=None,
+        unparsed_groups=("experimentos",),
+    )
+    evaluation = run_rigor({"paper_id": "prueba", "extraction": extraction,
+                            "evaluation": None, "summary": None, "verification": None})["evaluation"]
+    summary = run_summarizer({"paper_id": "prueba", "extraction": extraction,
+                              "evaluation": evaluation, "summary": None, "verification": None})["summary"]
+
+    print_report("prueba", extraction, evaluation, summary)
+    salida = capsys.readouterr().out
+
+    assert "AVISO" in salida
+    assert "experimentos" in salida

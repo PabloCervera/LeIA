@@ -300,7 +300,7 @@ leia/
 └── .github/workflows/tests.yml  # CI: la suite en cada push y PR
 ```
 
-**262 tests en verde**, todos offline y sin necesidad de API key.
+**277 tests en verde**, todos offline y sin necesidad de API key.
 
 ### 4.2 Decisiones cerradas
 
@@ -565,27 +565,80 @@ Idéntico, y era lo correcto: el arreglo de las citas toca al Extractor, mientra
 
 Sigue sin ser una nota absoluta —el juez es el mismo modelo que responde, ver 4.5— pero ya es una base comparable para medir cambios futuros. Y confirma que el bug 17 no era cosmético: apoyarse en una generación en vez de tres se llevaba casi 0,2 puntos de media.
 
-### 4.13 Lo pendiente
+### 4.13 Agrupación de las llamadas de `--analyze` (2026-09-03)
 
-Del Sprint 3 ya no queda nada bloqueante. Lo que sigue abierto:
+De **9 llamadas al LLM por paper a 3**, sin perder calidad. Era prerrequisito del Sprint 4 (con el Comparador sobre 3 papers, 9 llamadas se convierten en 27) y del propio uso diario: la cuota se agotó dos veces en un día.
 
-**Plan de la próxima sesión, en este orden.** Todo lo pendiente gasta cuota, y el 2026-09-02 se agotó dos veces, así que el orden importa: primero lo que cierra el Sprint 3, y solo con lo que sobre, lo demás.
+**La parte no obvia: agrupar solo las llamadas no habría ahorrado nada.** El gasto lo dominan los tokens de entrada, y 3 llamadas con 24 fragmentos cuestan lo mismo que 9 con 8. El ahorro solo llega **agrupando también la recuperación** — y ahí estaba el riesgo, porque una consulta para tres campos puede recuperar peor.
 
-**El Sprint 3 está cerrado.** Lo que queda no es deuda suya:
+**Se midió antes de escribir el código**, gratis y sin LLM, con `evals/retrieval.py` contra el dataset dorado:
 
-1. **Agrupar las 9 llamadas de `--analyze` en menos.** Prerrequisito del Sprint 4, no un adorno: con el Comparador sobre 3 papers serían 27 llamadas solo para extraer, y en este proyecto se ha agotado la cuota diaria dos veces en un día. Se puede escribir entero sin gastar cuota; lo que espera es comprobar con el dataset dorado que la calidad de extracción aguanta al agrupar.
-2. **Los 5 fallos que quedan en la eval** son de recuperación, no de citas: `research-question`, `architectures`, `hyperparameters-loss-weights` y `baselines` son preguntas abstractas que no casan bien con ningún fragmento concreto. Palancas sin explorar: reescritura de consulta, tamaño de chunk, o un reranker.
-3. **Ampliar QASPER a los 281 papers** para tener los 60 negativos en vez de 9. Ingestar es gratis (embeddings locales); evaluarlos, 60 llamadas.
+| | Una consulta por campo | Tres agrupadas |
+|---|---|---|
+| Campos que aciertan alguna página esperada | 7/7 | 7/7 |
+| **Cobertura de páginas esperadas** | **12/13** | **12/13** |
 
-**Descartado el 2026-09-02**: medir si preguntar en inglés recupera mejor que en castellano. Se propuso como versión barata de la duda del embedder multilingüe, pero es la misma pregunta con otro nombre, y los datos que ya hay apuntan a que no hay tal problema: las preguntas en castellano sobre corpus en inglés aciertan el 85%, y las de QASPER, en inglés sobre inglés, el 86.0%. Si el desajuste de idioma costase algo, esa diferencia sería mayor. Los 5 fallos que quedan son preguntas abstractas (`methodology`, `research-question`, `baselines`) que no casan con ningún fragmento concreto, y eso no lo arregla el idioma.
+Idéntico. Agrupar pierde una página en `dataset` y gana una en `methodology`: neto cero. Se comprobó también con `top_k=12` por si el grupo necesitaba más margen, y no aporta nada.
 
-**Descartado, con motivo:**
+**Los tres grupos van por afinidad**, campos que viven en la misma parte de un paper: *planteamiento* (pregunta + metodología), *experimentos* (dataset + métricas + resultados) y *reproducibilidad* (código + variación + hardware + hiperparámetros).
 
-4. ~~Traducir las preguntas de QASPER al castellano~~ para zanjar la duda del embedder multilingüe. Se descarta por tres razones: traducir a máquina mide *castellano traducido automáticamente*, que no es cómo escribe el usuario — un proxy de un proxy; el precio del cambio ya está medido (~5 puntos peor en inglés) y habría que demostrar una ganancia grande solo para empatar; y sobre todo, **el problema parece estar mal planteado**.
+**Cada campo conserva su cita propia.** El modelo devuelve la respuesta troceada con etiquetas (`### dataset`), se reparte por campo, y las páginas se calculan sobre el texto de cada uno — no sobre la respuesta entera. Así un dato de la página 7 no hereda la cita de otro de la 5, que es justo el fallo que se arregló en 4.11.
 
-   Las 9 preguntas que usa `--analyze` (`_QUESTIONS` en `extractor.py`) son **cadenas internas del proyecto**, en castellano, buscando en un corpus en inglés. El usuario no las ve nunca. Escribirlas en inglés eliminaría el desajuste de idioma en la vía principal del producto sin cambiar de embedder, sin reindexar y sin dependencias; la respuesta seguiría saliendo en castellano añadiendo una línea al `SYSTEM_PROMPT`.
+`answer_question` acepta ahora un `system_prompt` distinto, para que el agente pueda pedir otro formato sin duplicar el montaje del contexto ni la construcción de las fuentes.
 
-   **Experimento propuesto, y es barato**: traducir a mano las 13 preguntas positivas del dataset dorado y medir el acierto de recuperación en castellano frente a inglés con `evals/retrieval.py`. Es gratis, determinista y responde a la pregunta de fondo con 13 traducciones en vez de 800.
+**Resultado sobre el paper real:**
+
+| | 9 llamadas | 3 llamadas |
+|---|---|---|
+| Criterios cumplidos | 6 de 8 | 6 de 8 |
+| Datos verificados | 5 de 6 | **6 de 6** |
+| Discrepancias | 0 | 0 |
+
+**Riesgo conocido, documentado en el código**: si el modelo dejara de seguir el formato de etiquetas, el troceo devolvería vacío y el informe saldría entero en "no especificado" — indistinguible de un paper que no reporta nada. Es el mismo modo de fallo silencioso que ya ha mordido tres veces (patrón 2 de la sección 6). El arreglo de fondo es la salida estructurada validada del Sprint 5, donde el formato deja de ser una petición en prosa y pasa a ser un esquema. Hasta entonces queda un `TODO` para que el CLI avise cuando un grupo no deje ni un campo.
+
+**Y algo que vigilar**: las citas se están ensanchando. `Metodología` cita ahora 5 páginas de 11, porque su respuesta menciona siglas y cifras repartidas por el paper. Son correctas —esas páginas contienen lo que se cita— pero una cita de 5 de 11 páginas empieza a acercarse al problema que se descartó en 4.11: señalar tanto que deja de señalar.
+
+### 4.14 Dos arreglos antes del multi-paper (2026-09-03)
+
+Los dos salieron de la propia agrupación, y los dos se midieron antes de tocar nada.
+
+**1. El fallo de formato ya no se disfraza de paper vacío.** La agrupación introdujo un riesgo nuevo: si el modelo deja de poner las etiquetas, el troceo devuelve vacío y el informe sale entero en "no especificado" — igual que un paper que no reporta nada. Es el patrón 2 de la sección 6 otra vez, y esta vez lo habría metido yo.
+
+`ExtractionResult` lleva ahora `unparsed_groups`, y el CLI avisa. La distinción que importa está en el código: un grupo cuya respuesta es una negativa **no** es un fallo de formato — que el paper calle es información; que el modelo no respete el formato es un error. Confundirlos haría el aviso inútil.
+
+De paso se retiraron **cuatro funciones muertas** (`_extract_single_fields`, `_extract_metrics`, `_extract_results`, `_extract_hyperparameters`) que sobrevivieron a la agrupación. Una de ellas seguía referenciando `_QUESTIONS`, que ya no existe: habría reventado si algo la llamase.
+
+**2. Las citas dejan de ensancharse.** `Metodología` citaba 5 páginas de 11. Al medirlo, la causa no era la que parecía: sus tokens discriminantes eran `LightDepth` y `DPT` — **el nombre del propio método, presente en 8 de las 11 páginas**. Dentro de un artículo, su propio nombre no señala nada.
+
+| Token | Páginas en las que aparece |
+|---|---|
+| LightDepth | 8/11 |
+| TTR | 6/11 |
+| DPT | 5/11 |
+| C3VD | 3/11 |
+| 3090 | 1/11 |
+
+La regla nueva no necesita leer el documento entero: **un token presente en todas las páginas candidatas no ayuda a elegir entre ellas**, así que se descarta. Si todos resultan ubicuos se conserva la lista original, porque no citar nada sería peor que citar de más.
+
+Resultado sobre el paper real, sin perder nada:
+
+| Campo | Antes | Ahora |
+|---|---|---|
+| Metodología | 5 páginas | **3** (2, 5, 8) |
+| Resultados | 4 páginas | **2** (6, 7) |
+| Dataset | 3 páginas | 3 (5, 6, 7) |
+
+Sigue en 6 de 8 criterios y 6 de 6 datos verificados.
+
+### 4.15 Lo pendiente
+
+**El Sprint 3 está cerrado.** Lo que sigue abierto no es deuda suya:
+
+1. **Los 5 fallos que quedan en la eval** son de recuperación, no de citas: `research-question`, `architectures`, `hyperparameters-loss-weights` y `baselines` son preguntas abstractas que no casan bien con ningún fragmento concreto. Palancas sin explorar: reescritura de consulta, tamaño de chunk, o un reranker.
+2. **Ampliar QASPER a los 281 papers** para tener los 60 negativos en vez de 9. Ingestar es gratis (embeddings locales); evaluarlos, 60 llamadas.
+3. **Salida estructurada validada con Pydantic** (Sprint 5). Es el arreglo de fondo de dos parches que hoy conviven: el troceo por etiquetas y la detección de negativas por marcadores de texto. Merece adelantarse si el formato empieza a fallar en papers reales.
+
+**Descartado el 2026-09-02, con motivo**: medir si preguntar en inglés recupera mejor que en castellano, y su versión cara (traducir las ~800 preguntas de QASPER). Son la misma pregunta con dos precios, y los datos que ya hay apuntan a que no hay tal problema: las preguntas en castellano sobre corpus en inglés aciertan el 85%, y las de QASPER, en inglés sobre inglés, el 86.0%. Si el desajuste de idioma costase algo, esa diferencia sería mayor. Además, traducir a máquina mediría *castellano traducido automáticamente*, que no es cómo escribe el usuario, y el precio de cambiar de embedder ya está medido: ~5 puntos peor en inglés. Los fallos que quedan son de preguntas abstractas, y eso no lo arregla el idioma.
 
 ---
 
