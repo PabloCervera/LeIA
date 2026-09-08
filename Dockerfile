@@ -1,0 +1,59 @@
+# Imagen de LeIA: el RAG completo, con el modelo de embeddings ya dentro para
+# que el primer arranque no dependa de descargar nada.
+FROM python:3.12-slim
+
+# HF_HOME fija dónde queda el modelo de embeddings descargado en el paso de
+# abajo. Sin esto, sentence-transformers lo guarda en el home del usuario, y al
+# cambiar de usuario o de volumen dejaría de encontrarlo y volvería a bajarlo.
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    HF_HOME=/opt/modelos \
+    STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
+
+WORKDIR /app
+
+# Las dependencias van antes que el código para que editar un .py no invalide
+# la capa de instalación, que es la que tarda minutos.
+COPY requirements.txt requirements-ui.txt ./
+
+# torch se instala aparte y desde el índice de CPU a propósito. En Linux, pip
+# resuelve torch a la build con CUDA -- unos 2,5 GB de librerías de GPU que este
+# proyecto no usa jamás: los embeddings son de un modelo pequeño y el LLM está
+# en la API de Groq. Instalarlo primero hace que sentence-transformers lo
+# encuentre ya satisfecho y no arrastre la variante pesada.
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
+ && pip install --no-cache-dir -r requirements.txt -r requirements-ui.txt
+
+# El modelo de embeddings se hornea en la imagen. Si no, el primer arranque de
+# cada contenedor se va a descargar 130 MB de Hugging Face: lento, y sobre todo
+# dependiente de tener red y de que el Hub responda. Una imagen que solo
+# funciona con internet no es una imagen reproducible.
+RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('BAAI/bge-small-en-v1.5')"
+
+COPY src/ ./src/
+COPY evals/ ./evals/
+COPY app.py README.md ./
+
+# Usuario sin privilegios. El directorio de datos se crea y se le cede aquí
+# porque `src/config.py` lo crea al importarse: si no pudiera escribir, el
+# contenedor fallaría antes de ejecutar una sola línea útil.
+RUN useradd --create-home --uid 1000 leia \
+ && mkdir -p /app/data \
+ && chown -R leia:leia /app/data
+USER leia
+
+EXPOSE 8501
+
+# La comprobación mira dos cosas, no una. El endpoint de Streamlit solo dice
+# que su servidor está en pie: con la aplicación rota por un error de importación
+# sigue devolviendo 200, y el contenedor se marcaba `healthy` mientras la página
+# enseñaba un traceback. Comprobado en vivo -- así se descubrió el fallo de las
+# variables de entorno vacías. Importar `src.pipeline` recorre config, agentes,
+# RAG y store, que es donde ese tipo de error aparece.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+    CMD python -c "import urllib.request, src.pipeline; urllib.request.urlopen('http://localhost:8501/_stcore/health')"
+
+# Por defecto la interfaz web. El CLI se usa sobreescribiendo el comando:
+#   docker compose run --rm leia python -m src.ingest_cli --list
+CMD ["streamlit", "run", "app.py", "--server.address=0.0.0.0", "--server.port=8501"]

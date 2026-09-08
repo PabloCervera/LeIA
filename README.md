@@ -87,6 +87,8 @@ leia/
 ├── .github/workflows/           # CI: la suite en cada push y PR
 ├── test/                        # pytest — todos offline (FakeEmbedder, FakeLLM, FakeStore)
 ├── app.py                       # Interfaz web (streamlit run app.py)
+├── Dockerfile                   # Imagen con el modelo de embeddings dentro
+├── docker-compose.yml           # Levanta la web con la base vectorial persistida
 ├── requirements.txt             # Núcleo: lo que necesita el RAG
 ├── requirements-evals.txt       # Opcional: solo para las evaluaciones
 ├── requirements-ui.txt          # Opcional: solo para la interfaz web
@@ -99,6 +101,47 @@ leia/
 
 ## Instalación
 
+Las dos formas necesitan un fichero `.env` en la raíz (está en `.gitignore`):
+
+```bash
+GROQ_API_KEY=          # obligatorio — https://console.groq.com/keys
+GROQ_MODEL=            # opcional — por defecto, el de config.py
+GROQ_REASONING_EFFORT= # `none` si el modelo razona (Qwen); vacío si no (Llama).
+                       #   Con razonamiento activo, la cadena de pensamiento se
+                       #   guarda como si fuera un dato del paper, y además la
+                       #   salida estructurada en JSON deja de funcionar.
+GROQ_MAX_TOKENS=       # opcional — tope de salida por respuesta, 800 por defecto.
+                       #   El tier gratuito limita a 1.000 por minuto y mira el
+                       #   tamaño esperado, no el real.
+CHROMA_DIR=            # opcional — por defecto data/chroma
+EXTRACTIONS_DIR=       # opcional — por defecto data/extractions
+```
+
+Una variable definida pero vacía cuenta como no definida y se usa el valor por
+defecto. En Docker las rutas de datos no hay que tocarlas: el volumen se monta
+justo donde apuntan.
+
+### Con Docker (recomendado)
+
+```bash
+docker compose up
+```
+
+La interfaz queda en http://localhost:8501. El modelo de embeddings ya viene
+dentro de la imagen, así que el primer arranque no descarga nada.
+
+El CLI usa la misma imagen, sin levantar el servicio web:
+
+```bash
+docker compose run --rm leia python -m src.ingest_cli --list
+docker compose run --rm -v "$PWD/papers:/papers" leia \
+    python -m src.ingest_cli --pdf /papers/paper.pdf
+```
+
+Los papers ingestados viven en un volumen y sobreviven a `docker compose down`.
+
+### En local
+
 ```bash
 python -m venv .venv
 source .venv/bin/activate     # Windows: .venv\Scripts\activate
@@ -108,17 +151,7 @@ pip install -r requirements.txt
 # pip install -r requirements-evals.txt
 ```
 
-Crea un fichero `.env` en la raíz (está en `.gitignore`) con:
-
-```bash
-GROQ_API_KEY=          # obligatorio — https://console.groq.com/keys
-GROQ_MODEL=            # opcional — por defecto, el de config.py
-GROQ_REASONING_EFFORT= # `none` si el modelo razona (Qwen); vacío si no (Llama)
-GROQ_MAX_TOKENS=       # opcional — tope de salida por respuesta, 800 por defecto
-CHROMA_DIR=            # opcional — por defecto data/chroma
-```
-
-`SentenceTransformerEmbedder` descarga el modelo de embeddings (open-source, gratuito) la primera vez que se usa — necesita conexión a internet solo en ese momento, no en llamadas posteriores.
+`SentenceTransformerEmbedder` descarga el modelo de embeddings (open-source, gratuito) la primera vez que se usa — necesita conexión a internet solo en ese momento, no en llamadas posteriores. La imagen de Docker ya lo trae dentro.
 
 ## Uso
 
@@ -229,7 +262,7 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 | 2 | Agentes Extractor, Rigor y Resumen con LangGraph | Completo |
 | 3 | Agente Verificador, evals con QASPER + Ragas, CI | Completo |
 | 4 | Multi-paper y comparación de reproducibilidad | Completo (Langfuse aplazado) |
-| 5 | Guardrails (Pydantic, prompt injection), FastAPI, Docker, despliegue | Falta FastAPI, Docker y despliegue |
+| 5 | Guardrails (Pydantic, prompt injection), FastAPI, Docker, despliegue | Falta FastAPI y despliegue |
 | 6 | Fine-tuning con LoRA (opcional) | No iniciado |
 
 El alcance detallado de cada sprint, las decisiones de diseño y los bugs reales encontrados están en [`ESTADO_PROYECTO_LEIA.md`](ESTADO_PROYECTO_LEIA.md).

@@ -304,7 +304,7 @@ leia/
 └── .github/workflows/tests.yml  # CI: la suite en cada push y PR
 ```
 
-**341 tests en verde**, todos offline y sin necesidad de API key.
+**347 tests en verde**, todos offline y sin necesidad de API key.
 
 ### 4.2 Decisiones cerradas
 
@@ -485,7 +485,7 @@ Es lo que el Verificador encontró: `metrics` citaba la página 6 y diez de sus 
 
 ### 4.10 Bugs nuevos (16 y 17)
 
-**16. La normalización numérica corrompía las cifras de las tablas.** Descrito en 4.8. Patrón: una heurística razonable sobre el papel (quitar separadores de millar) que se rompe con el formato real de un PDF. Es la tercera vez en el proyecto que pasa lo mismo — ver patrón 3 de la sección 10.
+**16. La normalización numérica corrompía las cifras de las tablas.** Descrito en 4.8. Patrón: una heurística razonable sobre el papel (quitar separadores de millar) que se rompe con el formato real de un PDF. Es la tercera vez en el proyecto que pasa lo mismo — ver patrón 3 de la sección 11.
 
 **17. El adaptador del juez ignoraba `n`.** `response_relevancy` pide varias generaciones y promedia; devolver una sola no da error, solo deja la métrica apoyada en una muestra. Ragas lo avisaba por consola (`LLM returned 1 generations instead of requested 3`) y el aviso pasaba desapercibido entre el ruido. **Fix**: honrar `n`, a costa de n llamadas.
 
@@ -606,7 +606,7 @@ Idéntico. Agrupar pierde una página en `dataset` y gana una en `methodology`: 
 
 Los dos salieron de la propia agrupación, y los dos se midieron antes de tocar nada.
 
-**1. El fallo de formato ya no se disfraza de paper vacío.** La agrupación introdujo un riesgo nuevo: si el modelo deja de poner las etiquetas, el troceo devuelve vacío y el informe sale entero en "no especificado" — igual que un paper que no reporta nada. Es el patrón 2 de la sección 10 otra vez, y esta vez lo habría metido yo.
+**1. El fallo de formato ya no se disfraza de paper vacío.** La agrupación introdujo un riesgo nuevo: si el modelo deja de poner las etiquetas, el troceo devuelve vacío y el informe sale entero en "no especificado" — igual que un paper que no reporta nada. Es el patrón 2 de la sección 11 otra vez, y esta vez lo habría metido yo.
 
 `ExtractionResult` lleva ahora `unparsed_groups`, y el CLI avisa. La distinción que importa está en el código: un grupo cuya respuesta es una negativa **no** es un fallo de formato — que el paper calle es información; que el modelo no respete el formato es un error. Confundirlos haría el aviso inútil.
 
@@ -930,7 +930,81 @@ docstring del módulo para que nadie lo confunda con una garantía.
 
 ---
 
-## 9. Sprints 5 y 6 — lo que queda (alcance previsto)
+## 9. Docker (2026-09-08)
+
+`docker compose up` levanta la interfaz web con su base vectorial persistida.
+El CLI corre sobre la misma imagen sin levantar el servicio:
+
+```bash
+docker compose run --rm leia python -m src.ingest_cli --list
+```
+
+Verificado de punta a punta dentro del contenedor: ingesta, embeddings, Chroma,
+la API de Groq, el grafo de agentes y la verificación. El informe que sale es
+idéntico al del anfitrión, que es justo lo que la contenerización debe garantizar.
+
+### 9.1 Decisiones
+
+- **torch se instala desde el índice de CPU, explícitamente.** En Linux, `pip
+  install sentence-transformers` resuelve torch a la build con CUDA y arrastra
+  el stack de librerías de GPU. Este proyecto no usa GPU jamás: los embeddings
+  son de un modelo pequeño y el LLM está en la API de Groq. Dentro de la imagen,
+  torch ocupa 0,77 GB de los 3,14 GB totales; con la variante de CUDA serían
+  varios GB más. (El contrafactual exacto no se llegó a medir: la descarga del
+  wheel de CUDA no terminó en 4 minutos.)
+- **El modelo de embeddings se hornea en la imagen.** Si no, el primer arranque
+  de cada contenedor descarga 130 MB de Hugging Face. Una imagen que solo
+  funciona con internet y con el Hub respondiendo no es reproducible.
+- **Volumen con nombre, no bind mount.** El contenedor corre como usuario sin
+  privilegios (uid 1000), y un bind mount traería los permisos del anfitrión
+  -- además de ser bastante más lento en Windows y macOS.
+- **Las credenciales nunca entran en la imagen.** `.env` está en `.dockerignore`
+  y se pasa al arrancar. Una imagen con la API key dentro no se puede publicar.
+- **`.dockerignore` antes que nada.** Sin él se mandan 1,8 GB de contexto de
+  construcción, casi todos del entorno virtual local, para construir una imagen
+  que instala sus propias dependencias.
+
+### 9.2 Dos bugs que solo aparecieron al contenerizar
+
+**El primero no era de Docker.** `docker compose` con la forma `VAR: ${VAR:-}`
+entrega una **cadena vacía** cuando el anfitrión no define la variable. Y
+`os.environ.get(nombre, defecto)` solo aplica el defecto cuando la clave *no
+existe*: una variable definida a `""` sí existe. Resultado:
+
+```
+ValueError: invalid literal for int() with base 10: ''
+```
+
+El CLI entero moría al importar `config.py`, antes de la primera línea útil.
+Afectaba a las **seis** variables, no solo a la numérica: con `CHROMA_DIR=""` la
+ruta se resolvía a `Path(".")` y la base vectorial se habría escrito en el
+directorio de trabajo **sin avisar** -- el mismo fallo, pero silencioso, que es
+la peor versión. Arreglado con un helper `_env()` que trata vacío como ausente,
+con sus 6 tests. En el compose, las variables pasaron a la forma de lista sin
+valor, que omite las que el anfitrión no define en vez de imponer una vacía.
+
+**El segundo era del healthcheck que acababa de escribir.** Comprobaba
+`/_stcore/health` de Streamlit, que responde 200 mientras el servidor esté en
+pie -- también con la aplicación rota por un error de importación. El contenedor
+se marcaba `healthy` mientras la página enseñaba un traceback, y así fue como
+apareció: el servicio decía estar sano y no lo estaba.
+
+Medido después del arreglo, con una configuración imposible:
+
+| | healthcheck viejo | healthcheck nuevo |
+|---|---|---|
+| App rota (no importa) | exit 0 → **healthy** | exit 1 → unhealthy |
+
+Ahora importa `src.pipeline` además de llamar al endpoint, que recorre config,
+agentes, RAG y store: donde ese tipo de error aparece.
+
+Los dos son el mismo patrón de siempre en este proyecto -- **una salida
+plausible que oculta un fallo** -- y los dos los encontró ejecutar la cosa de
+verdad, no los tests.
+
+---
+
+## 10. Sprints 5 y 6 — lo que queda (alcance previsto)
 ### Sprint 5 — Guardrails, streaming y despliegue
 - Validación estricta de esquema de salida en cada agente (Pydantic).
 - Filtro de prompt injection (heurístico + clasificador) — relevante porque el contenido llega desde PDFs, una superficie de entrada no totalmente controlada.
@@ -945,7 +1019,7 @@ docstring del módulo para que nadie lo confunda con una garantía.
 
 ---
 
-## 10. Patrones que se repiten en los 21 bugs
+## 11. Patrones que se repiten en los 23 bugs
 
 Los 19 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprint 1), **3.5** (los 7 del Sprint 2) y **4.7**, **4.10** y **4.12** (los 5 del Sprint 3). Lo que sigue es la lectura de conjunto, que solo aparece al tener las dos tandas juntas — es la parte con más valor de todo el historial de bugs:
 
@@ -962,7 +1036,7 @@ Los 19 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprin
 
 ---
 
-## 11. Metodología de trabajo seguida hasta ahora
+## 12. Metodología de trabajo seguida hasta ahora
 
 Cada módulo se ha construido con el mismo ciclo: explicación del concepto → el usuario escribe una primera versión → revisión detallada (a veces verificando con código ejecutado, no solo a ojo) → corrección de bugs reales encontrados → tests escritos por el usuario → revisión de los tests. Esto explica por qué el Sprint 1, aunque más lento que generar el código de golpe, ha producido un repositorio con bugs reales ya depurados y entendidos, no solo "código que compila".
 

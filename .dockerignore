@@ -1,0 +1,28 @@
+# Lo que NO se manda como contexto de construcción. Sin esto se envían 1,8 GB
+# (casi todo el entorno virtual) para construir una imagen que no los usa: el
+# contenedor instala sus propias dependencias desde requirements.txt.
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Datos locales: la base vectorial y las extracciones van en un volumen, no
+# dentro de la imagen. Meterlos aquí ataría la imagen a los papers de quien la
+# construyó.
+data/
+
+# Historia y configuración de trabajo
+.git/
+.gitignore
+.github/
+
+# Credenciales: nunca dentro de la imagen. Se pasan al arrancar (ver compose).
+.env
+.env.*
+
+# Documentación y evaluación: no hacen falta para ejecutar
+ESTADO_PROYECTO_LEIA.md
+evals/results/
+*.pdf

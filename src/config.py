@@ -9,8 +9,26 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
-GROQ_MODEL = os.environ.get("GROQ_MODEL", "qwen/qwen3.6-27b")
+
+def _env(nombre: str, por_defecto: str = "") -> str:
+    """Lee una variable de entorno tratando la cadena vacía como si no estuviera.
+
+    `os.environ.get(nombre, defecto)` solo aplica el defecto cuando la clave no
+    existe, y una variable definida a "" sí existe. Eso no es un caso rebuscado:
+    es lo normal en contenedores. `docker compose` con `${VAR:-}` entrega cadena
+    vacía cuando el anfitrión no define la variable, y ahí `int("")` reventaba al
+    importar este módulo -- el CLI entero moría antes de la primera línea útil.
+
+    Encontrado al contenerizar el proyecto. Afectaba a las seis variables, no
+    solo a la numérica: con CHROMA_DIR="" la ruta se resolvía a `Path(".")` y la
+    base vectorial se habría escrito en el directorio de trabajo sin avisar, que
+    es el mismo fallo pero silencioso.
+    """
+    return (os.environ.get(nombre) or "").strip() or por_defecto
+
+
+GROQ_API_KEY = _env("GROQ_API_KEY") or None
+GROQ_MODEL = _env("GROQ_MODEL", "qwen/qwen3.6-27b")
 
 # Esfuerzo de razonamiento por defecto del modelo. Va de la mano de GROQ_MODEL
 # y por eso vive aquí, no repartido por los agentes:
@@ -20,23 +38,23 @@ GROQ_MODEL = os.environ.get("GROQ_MODEL", "qwen/qwen3.6-27b")
 #   - Modelo sin razonamiento (Llama): la API devuelve 400 si se manda el
 #     parámetro siquiera, así que aquí se deja vacío.
 # Vacío o sin definir -> no se manda el parámetro (ver GroqClient.chat).
-GROQ_REASONING_EFFORT = os.environ.get("GROQ_REASONING_EFFORT") or None
+GROQ_REASONING_EFFORT = _env("GROQ_REASONING_EFFORT") or None
 
 # Tope de tokens de salida por respuesta. Sin fijarlo, la API asume el máximo
 # del modelo (2048) y el tier gratuito rechaza la petición entera: limita a
 # 1.000 tokens de salida por minuto y mira el tamaño *esperado*, no el real.
 # No es un límite que se pueda sortear reintentando. 800 sobra para responder
 # a un campo de un paper; si algún día hiciera falta más, es una variable.
-GROQ_MAX_TOKENS = int(os.environ.get("GROQ_MAX_TOKENS", "800"))
+GROQ_MAX_TOKENS = int(_env("GROQ_MAX_TOKENS", "800"))
 
 # Raíz del proyecto: src/config.py -> src/ -> raíz
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 # Carpeta donde Chroma persiste la base de datos vectorial (no se versiona en git).
-CHROMA_DIR = Path(os.environ.get("CHROMA_DIR", PROJECT_ROOT / "data" / "chroma"))
+CHROMA_DIR = Path(_env("CHROMA_DIR") or PROJECT_ROOT / "data" / "chroma")
 CHROMA_DIR.mkdir(parents=True, exist_ok=True)
 
 # Carpeta donde se guarda el resultado del Extractor, para que comparar papers
 # no obligue a reextraerlos. Tampoco se versiona: se regenera con --analyze.
-EXTRACTIONS_DIR = Path(os.environ.get("EXTRACTIONS_DIR", PROJECT_ROOT / "data" / "extractions"))
+EXTRACTIONS_DIR = Path(_env("EXTRACTIONS_DIR") or PROJECT_ROOT / "data" / "extractions")
 EXTRACTIONS_DIR.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,42 @@
+# Levanta LeIA con su base vectorial persistida:  docker compose up
+#
+# El CLI se usa sobre la misma imagen sin levantar el servicio web:
+#   docker compose run --rm leia python -m src.ingest_cli --list
+#   docker compose run --rm -v "$PWD/papers:/papers" leia \
+#       python -m src.ingest_cli --pdf /papers/paper.pdf
+
+services:
+  leia:
+    build: .
+    image: leia:latest
+    ports:
+      - "8501:8501"
+
+    # La API key se pasa al arrancar y nunca se construye dentro de la imagen:
+    # una imagen con credenciales dentro no se puede compartir ni publicar.
+    #
+    # Las variables van en forma de lista y SIN valor a propósito. Con la forma
+    # `VAR: ${VAR:-}`, compose entrega una cadena vacía cuando el anfitrión no
+    # define la variable, y esa cadena vacía pisa el valor que traía el .env.
+    # Así escrito, una variable que el anfitrión no defina simplemente no se
+    # pasa, y manda el .env.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - GROQ_API_KEY
+      - GROQ_MODEL
+      - GROQ_REASONING_EFFORT
+      - GROQ_MAX_TOKENS
+
+    # Volumen con nombre, no bind mount: el contenedor corre como usuario sin
+    # privilegios, y un bind mount traería los permisos del anfitrión (en
+    # Windows y macOS, además, con un rendimiento notablemente peor).
+    # Es lo que hace que los papers ingestados sobrevivan a `docker compose down`.
+    volumes:
+      - leia-data:/app/data
+
+    restart: unless-stopped
+
+volumes:
+  leia-data:
