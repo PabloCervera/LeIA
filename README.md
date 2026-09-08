@@ -66,7 +66,9 @@ leia/
 │   │   ├── summarizer.py     # Informe final sin LLM (cero riesgo de alucinación)
 │   │   ├── evidence.py       # Qué es contrastable y en qué páginas aparece
 │   │   ├── verifier.py       # Busca cifras que no estén en el paper (sin LLM)
+│   │   ├── comparator.py     # Compara el checklist entre papers (sin LLM)
 │   │   └── orchestrator.py   # build_graph() / run() con LangGraph
+│   ├── analysis_store.py      # Guarda las extracciones para no reextraer al comparar
 │   ├── config.py              # GROQ_API_KEY, GROQ_MODEL, etc. — única fuente de verdad
 │   └── ingest_cli.py           # CLI: --pdf, --ask, --analyze
 ├── evals/                       # Sprint 3 — la vara de medir
@@ -131,8 +133,11 @@ python -m src.ingest_cli --ask "¿Qué métricas de evaluación se usan?"
 # O a un subconjunto
 python -m src.ingest_cli --ask "¿Qué datasets usan?" --paper-id lightdepth,nrslam
 
-# Informe completo de reproducibilidad (Extractor -> Rigor -> Resumen)
+# Informe completo de reproducibilidad (Extractor -> Rigor -> Resumen -> Verificador)
 python -m src.ingest_cli --analyze --paper-id mi-paper
+
+# Comparar la reproducibilidad de papers ya analizados (no gasta LLM)
+python -m src.ingest_cli --compare lightdepth nrslam
 
 # Sin argumentos, muestra la ayuda
 python -m src.ingest_cli
@@ -195,7 +200,8 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 - `--analyze` cuesta 3 llamadas al LLM por paper: los 9 campos se agrupan por afinidad en tres consultas. Se comprobó antes de hacerlo que agrupar no pierde recuperación (cobertura de páginas 12/13 en ambos casos).
 - `SimplePDFParser` no detecta secciones reales, solo páginas — un `GrobidParser` con estructura real es una posible mejora futura, no implementada en este sprint.
 - PDFs escaneados sin texto extraíble no están soportados; haría falta añadir OCR.
-- Se puede preguntar a varios papers a la vez, pero **la tabla comparativa y la detección de contradicciones todavía no están** — llegan en lo que queda del Sprint 4.
+- **`--compare` compara reproducibilidad, no contenido.** Dice cuáles de los 8 criterios documenta cada paper, no cuál propone mejor método. La versión que ponía los campos en prosa lado a lado se probó y se retiró: en un terminal no caben dos resúmenes en paralelo.
+- **La detección de contradicciones se descartó a conciencia**, no por falta de tiempo: no hay forma de medirla con lo que tenemos, y sería la única pieza del proyecto sin una medida detrás. El motivo completo está en `ESTADO_PROYECTO_LEIA.md`.
 
 ## Roadmap
 

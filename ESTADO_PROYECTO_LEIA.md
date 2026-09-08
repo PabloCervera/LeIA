@@ -18,7 +18,7 @@ Cerrado en la última sesión: los dos supuestos sobre LangGraph confirmados con
 
 **Sprint 3 — cerrado.** Infraestructura de evaluación construida y funcionando: dataset dorado anotado a mano, runner con LLM, runner de solo recuperación (sin LLM), QASPER convertido e ingestado, Ragas conectado con sus métricas sin LLM, **Agente Verificador** en el grafo y **CI en GitHub Actions**. Hay línea base medida y tres experimentos cerrados. Ejecutarlo todo contra la API real destapó **5 bugs** (15 a 19) y un fallo de diseño en las citas, ya arreglado: se citan las páginas que de verdad respaldan cada dato. `top_k=8` es el valor por defecto, medido end-to-end. Ver secciones 4.8 a 4.12.
 
-**Sprint 4 — en curso.** Preguntar a varios papers a la vez ya funciona (`--ask` sin `--paper-id` busca en toda la biblioteca). Queda la tabla comparativa y la detección de contradicciones. Ver sección 5.
+**Sprint 4 — en curso.** Preguntar a varios papers a la vez (`--ask` sin `--paper-id`) y tabla comparativa (`--compare`) funcionando; la comparación no gasta LLM porque reutiliza las extracciones guardadas. Queda la detección de contradicciones. Ver sección 5.
 
 **Sprints 5 y 6 — no iniciados**, solo diseñados a nivel de alcance en el roadmap original.
 
@@ -302,7 +302,7 @@ leia/
 └── .github/workflows/tests.yml  # CI: la suite en cada push y PR
 ```
 
-**277 tests en verde**, todos offline y sin necesidad de API key.
+**317 tests en verde**, todos offline y sin necesidad de API key.
 
 ### 4.2 Decisiones cerradas
 
@@ -648,6 +648,9 @@ Sigue en 6 de 8 criterios y 6 de 6 datos verificados.
 
 ### 5.1 Preguntar a varios papers a la vez (2026-09-03)
 
+> **Nota de honestidad añadida el 2026-09-04**: el roadmap llamaba a esta parte "RAG multi-hop, el salto de dificultad real". No lo es, y conviene no venderlo así. Lo difícil del multi-hop es el razonamiento entre documentos y la resolución de entidades, y eso no está. Lo que hay es recuperación multi-documento con atribución: Chroma ya sabía filtrar por metadatos, y el trabajo estuvo en las citas y en no mover la línea base, no en el retrieval.
+
+
 `--ask` sin `--paper-id` busca en todo lo ingestado; con varios separados por comas, en ese subconjunto. Es el primer trozo del Sprint 4 y la base sobre la que se apoyará el Comparador.
 
 **Hallazgo que cambió el planteamiento del sprint**: el Comparador **no necesita llamadas nuevas para la tabla comparativa**. Ya existe extracción estructurada por paper (`ExtractionResult`, 9 campos con sus citas), así que poner varias una al lado de otra es una función pura, gratis y determinista. Lo único que necesita LLM es la detección de contradicciones. Eso reordena el sprint: la tabla es barata, lo caro y arriesgado es lo semántico.
@@ -673,11 +676,67 @@ Fuentes:
   - qasper-1612.02482  pág. 9    Results and Discussion The BLEU metric…
 ```
 
-### 5.2 Lo que queda del Sprint 4
+### 5.2 Tabla comparativa (2026-09-04)
 
-1. **Tabla comparativa** (`--compare a b c`): función pura sobre varias `ExtractionResult`. Lo que hay que decidir y construir es la **persistencia de las extracciones**: hoy `--analyze` extrae, imprime y tira el resultado, así que comparar 3 papers los reextraería — 9 llamadas por comparación en vez de cero.
-2. **Detección de contradicciones**: lo más ambicioso y lo más difícil de hacer fiable. No hay ningún caso dorado de contradicción con el que evaluarlo, y está el riesgo de que invente desacuerdos donde solo hay matices.
-3. **Observabilidad (Langfuse) y panel de costes**: aplazados a propósito. Son observabilidad, no producto, y la prioridad acordada es el uso.
+`--compare a b c` pone varias extracciones una al lado de otra. **Tarda 3 segundos y no gasta ni una llamada al LLM.**
+
+**Solo se persiste la extracción, no lo derivado.** `run_rigor` y `run_summarizer` son funciones puras sobre ella, así que el checklist se recalcula gratis al comparar. Guardar lo derivado abriría la puerta a que se desincronizara de su origen — y es una consecuencia directa de la decisión del Sprint 2 de que esos dos agentes no tuvieran estado propio.
+
+**Caducidad, no solo caché.** Cada extracción guarda cuántos fragmentos tenía el paper al analizarlo. Si hoy no coinciden, el paper se reingestó y los datos son de otra versión del documento: el CLI avisa en vez de enseñarlos como actuales. Sin eso sería el fallo silencioso de siempre, esta vez con datos viejos.
+
+**Fallo rápido antes que extraer al vuelo.** Comparar tres papers sin analizar habría disparado 9 llamadas sin avisar, y con los tres límites de cuota que ya conocemos eso se nota. El CLI corta y dice exactamente qué ejecutar. Mismo criterio que `require_ingested`.
+
+Se distingue además "no analizado" de "no ingestado": son dos problemas con dos soluciones distintas, y decir cuál de los dos ahorra adivinar.
+
+**La tabla de prosa se probó y se retiró.** La primera versión ponía los campos uno al lado de otro. Con dos papers del mismo campo quedaba así:
+
+```
+Metodología ...... Los autores… [p.1,3,6]    El paper propone… [p.19]
+Dataset .......... El paper… [p.1,2,3,5]     El paper… [p.6,8]
+```
+
+No permite comparar nada, y **no es un problema de ajustar anchos**: los campos son resúmenes de 200 caracteres y una columna de terminal da para 16. La idea estaba mal planteada.
+
+Lo que sí funcionaba eran las observaciones derivadas, porque comparan **valores cortos**. Así que `--compare` se estrechó a lo que se puede comparar de verdad: **el checklist de reproducibilidad**, que además es la tesis del proyecto.
+
+```
+                         prueba        qasper-1604.00400  qasper-1704.04452
+  Metodología ......          +                  +                  +
+  Código ...........          -                  -                  -
+  Hardware .........          ~                  -                  -
+
+  No lo cumple ninguno: Código, Variación, Hardware, Hiperparámetros
+```
+
+Responde a una pregunta que alguien se hace de verdad: *de estos papers, ¿cuáles podría reproducir?* Y **escala a tres o más columnas**, que era otra de las dudas apuntadas: la rejilla de símbolos aguanta donde la prosa no.
+
+**Lo que hace útil la comparación no es la rejilla.** Debajo van las observaciones que un vistazo en diagonal no da:
+
+```
+  Reproducibilidad:
+    prueba                    4 de 8 criterios
+    qasper-1604.00400         4 de 8 criterios
+
+  No lo cumple ninguno: Código, Variación, Hardware, Hiperparámetros
+```
+
+"Solo un paper lo cumple" es la observación con más valor: no que dos papers coincidan, sino que uno documente algo que el otro calla. Y "no lo cumple ninguno" señala un hueco del área, no de un paper — con dos papers de NLP reales salió que **ninguno documenta hardware, código ni hiperparámetros**, que es un hallazgo sobre la práctica del área.
+
+**Con empate no se nombra a nadie.** `best_documented()` devuelve `None` cuando dos papers empatan, en vez de elegir el primero. Inventar un ganador donde no lo hay es justo el tipo de conclusión de más que este proyecto lleva evitando desde el Sprint 2.
+
+**Nota sobre la variabilidad**: `prueba` dio 6 de 8 criterios en la ejecución del 2026-09-03 y 4 de 8 en la del 04. Misma configuración, distinta tirada del LLM. Es la variabilidad ya conocida, y una razón más para que las comparaciones se lean como indicios y no como veredictos.
+
+### 5.3 Lo que queda del Sprint 4
+
+1. ~~**Detección de contradicciones**~~ — **descartada el 2026-09-04, con motivo.** El código sería pequeño (~150 líneas: los datos ya están extraídos y hay adaptador de juez LLM del trabajo de Ragas). Lo caro es hacerla fiable, y hay tres razones para no intentarlo:
+
+   - **No hay con qué medirla.** Cero casos dorados de contradicción, y QASPER no ayuda: son preguntas sobre un paper aislado. Sería la única pieza del proyecto sin una medida detrás, y el resto del repo se sostiene justo sobre eso.
+   - **La tasa base juega en contra.** En las comparaciones reales, los campos que dos papers reportan casi nunca se contradicen: simplemente hablan de cosas distintas. Un detector que confunda "diferente" con "incompatible" saltaría en casi todas las filas y se acabaría ignorando — el destino que le habría tocado al Verificador si hubiera gritado sin motivo.
+   - **El modelo de datos no es el adecuado.** Los campos son resúmenes en prosa, y una contradicción se da entre afirmaciones atómicas. Hacerlo bien pediría extraer claims sueltos, o sea rehacer el Extractor.
+
+   Quedó sobre la mesa una versión estrecha y defendible —desacuerdo numérico sobre la misma entidad nombrada, comprobable con `evidence.py` y sin LLM— por si algún día interesa.
+2. **Observabilidad (Langfuse) y panel de costes**: aplazados a propósito. Son observabilidad, no producto, y la prioridad acordada es el uso.
+3. **Comparar más de dos papers**: probado con tres y aguanta. Con cinco o más columnas habría que volver a mirarlo.
 
 ---
 

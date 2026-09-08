@@ -35,3 +35,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # Carpeta donde Chroma persiste la base de datos vectorial (no se versiona en git).
 CHROMA_DIR = Path(os.environ.get("CHROMA_DIR", PROJECT_ROOT / "data" / "chroma"))
 CHROMA_DIR.mkdir(parents=True, exist_ok=True)
+
+# Carpeta donde se guarda el resultado del Extractor, para que comparar papers
+# no obligue a reextraerlos. Tampoco se versiona: se regenera con --analyze.
+EXTRACTIONS_DIR = Path(os.environ.get("EXTRACTIONS_DIR", PROJECT_ROOT / "data" / "extractions"))
+EXTRACTIONS_DIR.mkdir(parents=True, exist_ok=True)

@@ -8,7 +8,9 @@ import sys
 import unicodedata
 from pathlib import Path
 
+from src.agents.comparator import compare
 from src.agents.orchestrator import run as run_agents
+from src.analysis_store import NotAnalyzedError, load_extraction, save_extraction
 from src.embeddings.embedder import SentenceTransformerEmbedder
 from src.ingest.chunker import Chunker
 from src.ingest.parser import ParserError, SimplePDFParser
@@ -183,6 +185,10 @@ def analyze(paper_id: str, llm) -> None:
     evaluation = final_state["evaluation"]
     print_report(paper_id, extraction, evaluation, summary, final_state["verification"])
 
+    # Se guarda para que --compare no tenga que reextraer: comparar tres papers
+    # costaría si no 9 llamadas al LLM por comparación.
+    save_extraction(extraction, chunk_count=store.count(paper_id))
+
 
 # Nombre legible de cada campo del checklist, para no enseñar el identificador
 # interno en la cara del usuario.
@@ -198,7 +204,7 @@ _ETIQUETAS = {
     "hyperparameters": "Hiperparámetros",
 }
 
-_SIMBOLO = {"cumple": "+", "parcial": "~", "no_cumple": "-", "no_aplica": " "}
+_SIMBOLO = {"cumple": "+", "parcial": "~", "no_cumple": "-", "no_aplica": "·"}
 
 
 def print_report(paper_id: str, extraction, evaluation, summary, verification=None) -> None:
@@ -276,6 +282,85 @@ def print_verification(verification, ancho: int) -> None:
     print(f"\n  {len(verification.suspicious)} de {total} datos no se pudieron respaldar.")
 
 
+def load_analyzed(paper_ids: list[str]) -> list:
+    """Carga las extracciones guardadas, o corta diciendo cuál falta.
+
+    Falla rápido en vez de extraer al vuelo: analizar tres papers sin avisar
+    son 9 llamadas al LLM, y con los límites del tier gratuito eso se nota.
+    Mismo criterio que `require_ingested`, y el mensaje dice qué ejecutar.
+    """
+    store = ChromaStore(embedder=SentenceTransformerEmbedder())
+    extracciones = []
+
+    for paper_id in paper_ids:
+        require_ingested(store, paper_id)
+        try:
+            guardada = load_extraction(paper_id)
+        except NotAnalyzedError as error:
+            sys.exit(f"{error} Ejecútalo con: --analyze --paper-id {paper_id}")
+
+        if guardada.is_stale(store.count(paper_id)):
+            print(
+                f"  AVISO: '{paper_id}' se reingestó después de analizarlo "
+                f"({guardada.analyzed_at}). Los datos son de la versión anterior;"
+                f" vuelve a ejecutar --analyze --paper-id {paper_id}.\n"
+            )
+        extracciones.append(guardada.extraction)
+
+    return extracciones
+
+
+def print_comparison(comparison) -> None:
+    """Vuelca la comparación de reproducibilidad y lo que la hace interesante.
+
+    Se comparan criterios cumplidos, no contenido: los campos en prosa son
+    resúmenes de 200 caracteres y en un terminal no caben dos en paralelo. Se
+    probó, y las celdas quedaban recortadas a 16 caracteres, con lo que no se
+    podía comparar nada.
+    """
+    ancho_campo = max(len(_ETIQUETAS.get(r.item, r.item)) for r in comparison.rows)
+    ancho_col = max(12, max(len(p) for p in comparison.paper_ids))
+
+    print(f"\n{'=' * 78}")
+    print("  Reproducibilidad: " + " vs ".join(comparison.paper_ids))
+    print(f"{'=' * 78}\n")
+
+    cabecera = " " * (ancho_campo + 4) + "".join(f"{p:^{ancho_col + 2}}" for p in comparison.paper_ids)
+    print(cabecera.rstrip())
+    print("-" * min(78, len(cabecera)))
+
+    for row in comparison.rows:
+        etiqueta = _ETIQUETAS.get(row.item, row.item)
+        relleno = "." * max(2, ancho_campo + 2 - len(etiqueta))
+        marcas = "".join(
+            f"{_SIMBOLO.get(row.statuses[p].value, ' '):^{ancho_col + 2}}"
+            for p in comparison.paper_ids
+        )
+        print(f"  {etiqueta} {relleno} {marcas}".rstrip())
+
+    print(f"\n  (+ cumple  ~ parcial  - no cumple  · no aplica)\n")
+    for paper_id in comparison.paper_ids:
+        cumple, aplican = comparison.scores[paper_id]
+        print(f"    {paper_id:<{ancho_col}}  {cumple} de {aplican} criterios")
+
+    mejor = comparison.best_documented()
+    if mejor:
+        print(f"\n  Mejor documentado: {mejor}")
+
+    if comparison.distinctive:
+        print("\n  Solo un paper lo cumple:")
+        for row in comparison.distinctive:
+            etiqueta = _ETIQUETAS.get(row.item, row.item)
+            paginas = row.pages.get(row.met_by[0]) or ()
+            cita = f"  [{'p.' + ','.join(str(p) for p in paginas)}]" if paginas else ""
+            print(f"    {etiqueta:<16} solo {row.met_by[0]}{cita}")
+
+    if comparison.shared_gaps:
+        campos = ", ".join(_ETIQUETAS.get(r.item, r.item) for r in comparison.shared_gaps)
+        print(f"\n  No lo cumple ninguno: {campos}")
+    print()
+
+
 def main() -> None:
     """Parsea los argumentos y despacha al modo correspondiente.
 
@@ -295,10 +380,22 @@ def main() -> None:
         help="Pregunta a responder. Sin --paper-id busca en todos los papers ingestados",
     )
     parser.add_argument("--analyze", action="store_true", help="Ejecuta el flujo completo de agentes (Extractor -> Rigor -> Resumen) sobre el paper ya ingestado")
+    parser.add_argument(
+        "--compare",
+        nargs="+",
+        metavar="PAPER_ID",
+        help="Compara la reproducibilidad de dos o más papers ya analizados. No gasta LLM: usa lo que guardó --analyze",
+    )
     args = parser.parse_args()
 
     if args.list:
         list_papers()
+        return
+
+    if args.compare:
+        if len(args.compare) < 2:
+            sys.exit("--compare necesita al menos dos papers. Para uno solo está --analyze.")
+        print_comparison(compare(load_analyzed(args.compare)))
         return
 
     if args.ask:
