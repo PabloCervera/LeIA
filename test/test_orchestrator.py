@@ -11,6 +11,7 @@ ahora solo estaban comprobados a mano:
 Si una futura versión de LangGraph rompe cualquiera de los dos, falla aquí y
 no en producción.
 """
+import json
 import re
 
 from src.agents.extractor import GROUPS, ExtractionResult
@@ -61,13 +62,13 @@ class FakeLLM:
         self._answer = answer
         self.chat_calls: list[list[dict]] = []
 
-    def chat(self, messages: list[dict], temperature: float = 0.0, reasoning_effort: str | None = None) -> str:
-        """Responde con el formato etiquetado que pide el prompt de grupo."""
+    def chat(self, messages: list[dict], temperature: float = 0.0, reasoning_effort: str | None = None, json_mode: bool = False) -> str:
+        """Responde con el objeto JSON que pide el prompt de grupo."""
         self.chat_calls.append(messages)
-        etiquetas = re.findall(r"^### (\w+)$", messages[-1]["content"], flags=re.MULTILINE)
-        if not etiquetas:
+        claves = re.findall(r'^- "(\w+)"$', messages[-1]["content"], flags=re.MULTILINE)
+        if not claves:
             return self._answer
-        return "\n".join(f"### {campo}\n{self._answer}" for campo in etiquetas)
+        return json.dumps({campo: self._answer for campo in claves})
 
 
 def store_with_content(page: int = 3) -> FakeStore:

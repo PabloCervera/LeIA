@@ -3,6 +3,7 @@
 Mismo criterio que test_qa.py: FakeStore/FakeLLM cumpliendo el contrato sin
 heredar de nada. Ningún test toca red, API real ni modelo de embeddings.
 """
+import json
 import re
 
 from src.agents.extractor import (
@@ -11,7 +12,7 @@ from src.agents.extractor import (
     SourcedItem,
     _first_source,
     run_extractor,
-    split_by_field,
+    parse_group,
 )
 from src.rag.qa import NO_CONTEXT_MESSAGE, Answer, Source
 from src.vectorstore.chroma_store import RetrievedChunk
@@ -66,14 +67,14 @@ class FakeLLM:
         self._respeta_formato = respeta_formato
         self.chat_calls: list[list[dict]] = []
 
-    def chat(self, messages: list[dict], temperature: float = 0.0, reasoning_effort: str | None = None) -> str:
+    def chat(self, messages: list[dict], temperature: float = 0.0, reasoning_effort: str | None = None, json_mode: bool = False) -> str:
         self.chat_calls.append(messages)
         if not self._respeta_formato:
             return self._answer
-        etiquetas = re.findall(r"^### (\w+)$", messages[-1]["content"], flags=re.MULTILINE)
-        if not etiquetas:
+        claves = re.findall(r'^- "(\w+)"$', messages[-1]["content"], flags=re.MULTILINE)
+        if not claves:
             return self._answer
-        return "\n".join(f"### {campo}\n{self._answer}" for campo in etiquetas)
+        return json.dumps({campo: self._answer for campo in claves})
 
 
 def make_retrieved(texts_and_pages: list[tuple[str, int]], paper_id: str = "paper-a") -> list[RetrievedChunk]:
@@ -245,44 +246,63 @@ def test_a_refused_field_never_ends_up_cited_as_a_source() -> None:
 # --- troceo de la respuesta agrupada ------------------------------------------
 
 
-def test_each_labelled_section_becomes_its_own_field() -> None:
-    """Una llamada resuelve varios campos, pero cada uno conserva su texto y,
-    con él, su propia cita."""
-    respuesta = "### dataset\nUsa C3VD.\n\n### metrics\nMAE 4.37."
+def test_a_valid_json_object_is_split_into_its_fields() -> None:
+    """El caso normal: el modelo devuelve el objeto pedido."""
+    respuesta = json.dumps({"dataset": "Usa C3VD.", "metrics": "MAE 4.37."})
 
-    assert split_by_field(respuesta, ("dataset", "metrics")) == {
+    assert parse_group(respuesta, ("dataset", "metrics")) == {
         "dataset": "Usa C3VD.",
         "metrics": "MAE 4.37.",
     }
 
 
-def test_a_field_the_model_skipped_is_simply_absent() -> None:
-    """El resto de la extracción no tiene por qué caerse porque el modelo se
-    saltara un apartado."""
-    trozos = split_by_field("### dataset\nUsa C3VD.", ("dataset", "metrics"))
+def test_a_null_field_means_the_paper_does_not_report_it() -> None:
+    """`null` es una ausencia informada, no un fallo: el contrato se cumplió."""
+    respuesta = json.dumps({"dataset": "Usa C3VD.", "metrics": None})
 
-    assert "metrics" not in trozos
-
-
-def test_text_before_the_first_label_is_ignored() -> None:
-    """Los modelos suelen abrir con un preámbulo que no pertenece a ningún
-    apartado."""
-    respuesta = "Claro, aquí tienes:\n\n### dataset\nUsa C3VD."
-
-    assert split_by_field(respuesta, ("dataset",)) == {"dataset": "Usa C3VD."}
+    assert parse_group(respuesta, ("dataset", "metrics")) == {"dataset": "Usa C3VD."}
 
 
-def test_a_label_that_was_not_asked_for_is_ignored() -> None:
-    """Si el modelo se inventa un apartado, no se cuela como campo."""
-    respuesta = "### dataset\nUsa C3VD.\n### inventado\nAlgo."
+def test_a_missing_key_is_a_validation_failure() -> None:
+    """Y esta es la distinción que el troceo en prosa no podía hacer.
 
-    assert list(split_by_field(respuesta, ("dataset",))) == ["dataset"]
+    Un campo que falta y un campo a `null` daban antes el mismo resultado --
+    informe en blanco. Ahora lo primero es un error visible y lo segundo, dato.
+    """
+    respuesta = json.dumps({"dataset": "Usa C3VD."})
+
+    assert parse_group(respuesta, ("dataset", "metrics")) is None
 
 
-def test_an_unlabelled_answer_yields_nothing() -> None:
-    """Sin etiquetas no hay forma de saber qué texto es de qué campo, y
-    adivinarlo sería peor que admitir que no se sabe."""
-    assert split_by_field("Una respuesta sin formato.", ("dataset",)) == {}
+def test_text_that_is_not_json_fails_validation() -> None:
+    """El fallo de formato que antes se disfrazaba de paper sin información."""
+    assert parse_group("Una respuesta sin formato.", ("dataset",)) is None
+
+
+def test_a_json_array_is_not_accepted() -> None:
+    """JSON válido pero de la forma equivocada sigue siendo un fallo."""
+    assert parse_group('["dataset"]', ("dataset",)) is None
+
+
+def test_the_code_fence_the_model_sometimes_adds_is_removed() -> None:
+    """El modelo envuelve el JSON en ```json pese a pedírsele que no."""
+    respuesta = '```json\n{"dataset": "Usa C3VD."}\n```'
+
+    assert parse_group(respuesta, ("dataset",)) == {"dataset": "Usa C3VD."}
+
+
+def test_extra_keys_do_not_invalidate_the_rest() -> None:
+    """Que el modelo añada algo de más no tira lo que sí trae bien."""
+    respuesta = json.dumps({"dataset": "Usa C3VD.", "inventado": "Algo."})
+
+    assert parse_group(respuesta, ("dataset",)) == {"dataset": "Usa C3VD."}
+
+
+def test_a_blank_field_counts_as_absent() -> None:
+    """Una cadena vacía no es un dato, aunque la clave venga."""
+    respuesta = json.dumps({"dataset": "   "})
+
+    assert parse_group(respuesta, ("dataset",)) == {}
 
 
 def test_a_missing_field_is_discarded_by_the_refusal_check() -> None:
@@ -335,3 +355,24 @@ def test_an_empty_store_is_not_a_format_failure() -> None:
     extraction = run_extractor(make_state(), vector_store=FakeStore([]), llm=FakeLLM())["extraction"]
 
     assert extraction.unparsed_groups == ()
+
+
+def test_the_string_null_counts_as_absent_not_as_data() -> None:
+    """El modelo a veces escribe "null" como cadena en vez del literal JSON.
+
+    Encontrado contra la API real, con un paper de QASPER: el esquema lo
+    validaba sin objeción -- una cadena es una cadena -- y el informe acababa
+    citando `Pregunta: null [pág. 10]` como si fuera contenido del paper.
+    Validar la estructura no basta cuando el fallo va dentro de un valor válido.
+    """
+    respuesta = json.dumps({"research_question": "null", "methodology": "Propone QRNN."})
+
+    assert parse_group(respuesta, ("research_question", "methodology")) == {
+        "methodology": "Propone QRNN.",
+    }
+
+
+def test_other_ways_of_writing_an_absence_are_caught_too() -> None:
+    """Las variantes habituales de "aquí no hay nada" tampoco son datos."""
+    for vacio in ("None", "N/A", "-", "  null  ", "NULL"):
+        assert parse_group(json.dumps({"dataset": vacio}), ("dataset",)) == {}, vacio

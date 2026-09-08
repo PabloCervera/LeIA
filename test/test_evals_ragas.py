@@ -210,7 +210,7 @@ class FakeGroq:
         self._respuesta = respuesta
         self.chat_calls: list[dict] = []
 
-    def chat(self, messages, temperature=0.0, reasoning_effort=None):
+    def chat(self, messages, temperature=0.0, reasoning_effort=None, json_mode=False):
         """Devuelve siempre lo mismo y anota con qué temperatura se pidió."""
         self.chat_calls.append({"messages": messages, "temperature": temperature})
         return self._respuesta

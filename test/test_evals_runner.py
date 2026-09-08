@@ -208,7 +208,7 @@ class FakeLLM:
         self._answer = answer
         self.chat_calls: list[list[dict]] = []
 
-    def chat(self, messages: list[dict], temperature: float = 0.0, reasoning_effort: str | None = None) -> str:
+    def chat(self, messages: list[dict], temperature: float = 0.0, reasoning_effort: str | None = None, json_mode: bool = False) -> str:
         self.chat_calls.append(messages)
         return self._answer
 

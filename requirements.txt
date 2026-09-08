@@ -17,6 +17,11 @@ groq==1.6.0
 # Orquestación de agentes (Sprint 2)
 langgraph==1.2.11
 
+# Validación de la salida del LLM (Sprint 5). Se declara aunque chromadb y groq
+# ya la arrastren: `src/agents/schemas.py` la importa directamente, y depender
+# de que otro la instale es quedar a merced de que ese otro la quite.
+pydantic==2.13.4
+
 # Configuración
 python-dotenv==1.2.2
 

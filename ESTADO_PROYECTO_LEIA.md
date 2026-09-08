@@ -304,7 +304,7 @@ leia/
 └── .github/workflows/tests.yml  # CI: la suite en cada push y PR
 ```
 
-**329 tests en verde**, todos offline y sin necesidad de API key.
+**334 tests en verde**, todos offline y sin necesidad de API key.
 
 ### 4.2 Decisiones cerradas
 
@@ -485,7 +485,7 @@ Es lo que el Verificador encontró: `metrics` citaba la página 6 y diez de sus 
 
 ### 4.10 Bugs nuevos (16 y 17)
 
-**16. La normalización numérica corrompía las cifras de las tablas.** Descrito en 4.8. Patrón: una heurística razonable sobre el papel (quitar separadores de millar) que se rompe con el formato real de un PDF. Es la tercera vez en el proyecto que pasa lo mismo — ver patrón 3 de la sección 8.
+**16. La normalización numérica corrompía las cifras de las tablas.** Descrito en 4.8. Patrón: una heurística razonable sobre el papel (quitar separadores de millar) que se rompe con el formato real de un PDF. Es la tercera vez en el proyecto que pasa lo mismo — ver patrón 3 de la sección 9.
 
 **17. El adaptador del juez ignoraba `n`.** `response_relevancy` pide varias generaciones y promedia; devolver una sola no da error, solo deja la métrica apoyada en una muestra. Ragas lo avisaba por consola (`LLM returned 1 generations instead of requested 3`) y el aviso pasaba desapercibido entre el ruido. **Fix**: honrar `n`, a costa de n llamadas.
 
@@ -606,7 +606,7 @@ Idéntico. Agrupar pierde una página en `dataset` y gana una en `methodology`: 
 
 Los dos salieron de la propia agrupación, y los dos se midieron antes de tocar nada.
 
-**1. El fallo de formato ya no se disfraza de paper vacío.** La agrupación introdujo un riesgo nuevo: si el modelo deja de poner las etiquetas, el troceo devuelve vacío y el informe sale entero en "no especificado" — igual que un paper que no reporta nada. Es el patrón 2 de la sección 8 otra vez, y esta vez lo habría metido yo.
+**1. El fallo de formato ya no se disfraza de paper vacío.** La agrupación introdujo un riesgo nuevo: si el modelo deja de poner las etiquetas, el troceo devuelve vacío y el informe sale entero en "no especificado" — igual que un paper que no reporta nada. Es el patrón 2 de la sección 9 otra vez, y esta vez lo habría metido yo.
 
 `ExtractionResult` lleva ahora `unparsed_groups`, y el CLI avisa. La distinción que importa está en el código: un grupo cuya respuesta es una negativa **no** es un fallo de formato — que el paper calle es información; que el modelo no respete el formato es un error. Confundirlos haría el aviso inútil.
 
@@ -780,7 +780,73 @@ Con `streamlit.testing.v1.AppTest`, que ejecuta `app.py` de verdad en vez de com
 
 ---
 
-## 7. Sprints 5 y 6 — lo que queda (alcance previsto)
+## 7. Salida estructurada validada (2026-09-08)
+
+El Extractor ya no pide el formato en prosa ni trocea la respuesta a mano: pide
+un objeto JSON y lo valida contra un esquema Pydantic (`src/agents/schemas.py`).
+Es el arreglo de fondo que las secciones anteriores llevaban anotado como
+pendiente del Sprint 5.
+
+### 7.1 Qué arregla exactamente
+
+Los campos del esquema son **obligatorios pero anulables** (`str | None` sin
+valor por defecto), y esa combinación es toda la idea:
+
+| Respuesta del modelo | Antes (troceo en prosa) | Ahora |
+|---|---|---|
+| `{"dataset": null}` | informe en blanco | ausencia informada: el paper no lo dice |
+| `{}` (se saltó la clave) | informe en blanco | error de validación, visible en `unparsed_groups` |
+
+Antes los dos casos eran indistinguibles y acababan los dos en el peor: un fallo
+de formato salía como un paper que no reporta nada. Ahora "el modelo falló" y
+"el paper calla" son cosas distintas por construcción, no por heurística.
+
+### 7.2 El bug que apareció al probarlo con un segundo paper
+
+Con `prueba` el informe salió correcto. Con un paper de QASPER, no:
+
+```
+Pregunta ......... null  [pág. 10]
+```
+
+El modelo devolvió la **cadena** `"null"` en vez del literal JSON. El esquema la
+validó sin objeción — una cadena es una cadena — y el informe la citó con página
+como si fuera contenido del paper.
+
+Es el hallazgo que más enseña de todo este cambio: **un esquema valida la forma
+del objeto, no la veracidad de lo que va dentro.** La salida estructurada elimina
+una clase entera de fallos, no todas. Queda `_EMPTY_VALUES` en `extractor.py`,
+una comprobación léxica reducida a las ausencias escritas como texto (`"null"`,
+`"N/A"`, `"-"`), con su test.
+
+Y confirma la regla de no dar por buena una función con un solo paper: este bug
+era invisible en `prueba` y estaba a un paper de distancia.
+
+### 7.3 Decisiones
+
+- **El esquema se genera desde `FieldGroup.fields`**, no se escribe a mano.
+  Mantener dos listas de campos en paralelo es la forma segura de que se
+  desincronicen; es el mismo criterio por el que las etiquetas del prompt ya
+  usaban los nombres internos.
+- **JSON mode va acoplado al razonamiento.** Comprobado contra la API: con el
+  razonamiento activo, el modelo mete su bloque `<think>` en la respuesta y
+  Groq devuelve un 400 `json_validate_failed`. Solo funciona con
+  `reasoning_effort="none"`, que ya era la configuración. Documentado en
+  `groq_client.py` para que nadie lo reactive sin saber qué rompe.
+- **`is_refusal` no se ha borrado.** El Extractor ya no depende de él, pero
+  `--ask` sí: allí la prosa es la salida que se quiere, no un formato que
+  corregir. Se quitó el TODO que lo daba por provisional y se anotó por qué se
+  queda.
+- **Sin fuentes no cuenta como formato roto.** Si el recuperador no devuelve
+  nada no hubo ni llamada al modelo, así que no hay error de formato que
+  denunciar — solo un paper del que no se recuperó contexto.
+- **Los dobles de test se actualizaron a mano, uno por uno.** Que rompieran los
+  5 al cambiar la firma de `chat` fue útil: son la señal de que el contrato se
+  movió. Absorberlo con `**kwargs` habría silenciado justo eso.
+
+---
+
+## 8. Sprints 5 y 6 — lo que queda (alcance previsto)
 ### Sprint 5 — Guardrails, streaming y despliegue
 - Validación estricta de esquema de salida en cada agente (Pydantic).
 - Filtro de prompt injection (heurístico + clasificador) — relevante porque el contenido llega desde PDFs, una superficie de entrada no totalmente controlada.
@@ -795,7 +861,7 @@ Con `streamlit.testing.v1.AppTest`, que ejecuta `app.py` de verdad en vez de com
 
 ---
 
-## 8. Patrones que se repiten en los 19 bugs
+## 9. Patrones que se repiten en los 20 bugs
 
 Los 19 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprint 1), **3.5** (los 7 del Sprint 2) y **4.7**, **4.10** y **4.12** (los 5 del Sprint 3). Lo que sigue es la lectura de conjunto, que solo aparece al tener las dos tandas juntas — es la parte con más valor de todo el historial de bugs:
 
@@ -812,7 +878,7 @@ Los 19 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprin
 
 ---
 
-## 9. Metodología de trabajo seguida hasta ahora
+## 10. Metodología de trabajo seguida hasta ahora
 
 Cada módulo se ha construido con el mismo ciclo: explicación del concepto → el usuario escribe una primera versión → revisión detallada (a veces verificando con código ejecutado, no solo a ojo) → corrección de bugs reales encontrados → tests escritos por el usuario → revisión de los tests. Esto explica por qué el Sprint 1, aunque más lento que generar el código de golpe, ha producido un repositorio con bugs reales ya depurados y entendidos, no solo "código que compila".
 

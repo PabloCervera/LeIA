@@ -4,8 +4,13 @@ Agente Extractor: nodo de LangGraph que rellena state["extraction"].
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
+
+from pydantic import ValidationError
+
 from src.agents.evidence import supporting_pages
+from src.agents.schemas import model_for_fields
 from src.rag.qa import Answer, answer_question, is_refusal
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
@@ -81,6 +86,10 @@ class FieldGroup:
     fields: tuple[str, ...]
     question: str
 
+    def schema(self):
+        """Modelo Pydantic con el que se valida la respuesta de este grupo."""
+        return model_for_fields(self.name, self.fields)
+
 
 GROUPS = (
     FieldGroup(
@@ -111,75 +120,95 @@ GROUPS = (
     ),
 )
 
-# Etiqueta con la que el modelo separa cada campo en su respuesta. Se usan los
-# nombres internos y no algo legible porque solo los lee el parser, y así no
-# hay que mantener dos vocabularios en paralelo.
-_LABEL = "### "
+_GROUP_PROMPT = """Responde usando únicamente el contexto proporcionado.
 
-# Frase exacta que se le pide para los campos ausentes. Cae dentro de los
-# marcadores de `is_refusal`, así que se descarta por el mismo camino que
-# cualquier otra negativa: no hace falta un caso especial.
-_MISSING = "No se menciona en el paper."
-
-_GROUP_PROMPT = f"""Responde usando únicamente el contexto proporcionado.
-
-Te pido varios apartados a la vez. Escribe cada uno empezando por su etiqueta
-exacta en una línea propia, en este formato:
-
-{_LABEL}nombre_del_apartado
-respuesta
+Devuelve **únicamente** un objeto JSON, sin texto antes ni después y sin
+envolverlo en un bloque de código.
 
 Reglas:
-- Usa exactamente las etiquetas que se te piden, sin traducirlas ni cambiarlas.
-- Responde a todos los apartados, en el orden pedido.
-- Si el contexto no contiene la información de un apartado, escribe justo
-  "{_MISSING}" y pasa al siguiente. No inventes ni deduzcas.
-- Sé conciso: unas pocas frases por apartado.
+- Incluye todas las claves que se te piden, exactamente con ese nombre, sin
+  traducirlas. Ninguna puede faltar.
+- El valor de cada clave es una cadena breve, de unas pocas frases.
+- Si el contexto no contiene la información de una clave, pon `null`. No
+  inventes ni deduzcas.
 """
 
 
 def _group_question(group: FieldGroup) -> str:
-    """Pregunta que se manda al LLM, con los apartados que debe rellenar."""
-    apartados = "\n".join(f"{_LABEL}{campo}" for campo in group.fields)
-    return f"{group.question}\n\nApartados a rellenar, en este orden:\n{apartados}"
+    """Pregunta que se manda al LLM, con las claves que debe devolver."""
+    claves = "\n".join(f'- "{campo}"' for campo in group.fields)
+    return f"{group.question}\n\nClaves del objeto JSON:\n{claves}"
 
 
-def split_by_field(answer_text: str, fields: tuple[str, ...]) -> dict[str, str]:
-    """Reparte una respuesta agrupada en el texto de cada campo.
+# El modelo a veces envuelve el JSON en un bloque de código pese a que el
+# prompt lo prohíbe. Quitarlo es trivial y no relaja la validación: lo de dentro
+# se sigue validando entero.
+_FENCE = "```"
 
-    Devuelve solo los campos que el modelo llegó a etiquetar. Un campo que
-    falte se trata como ausente, no como error: el resto de la extracción no
-    tiene por qué caerse porque el modelo se saltara un apartado.
 
-    RIESGO CONOCIDO: si el modelo dejara de seguir el formato por completo,
-    esto devolvería vacío y el informe saldría entero en "no especificado" --
-    indistinguible de un paper que no reporta nada. Es el mismo modo de fallo
-    silencioso que ya ha mordido tres veces en este proyecto. El arreglo de
-    fondo es salida estructurada validada (Sprint 5), donde el formato deja de
-    ser una petición en prosa y pasa a ser un esquema que se valida.
-    Mientras tanto, `run_extractor` registra en `unparsed_groups` los grupos
-    que no dejaron ni un campo, y el CLI lo enseña: el fallo será visible en
-    vez de disfrazarse de paper sin información.
+def _strip_fence(texto: str) -> str:
+    """Quita el ```json ... ``` que el modelo añade a veces alrededor del JSON."""
+    limpio = texto.strip()
+    if not limpio.startswith(_FENCE):
+        return limpio
+    sin_apertura = limpio[len(_FENCE):].lstrip()
+    if sin_apertura[:4].lower() == "json":
+        sin_apertura = sin_apertura[4:]
+    return sin_apertura.rsplit(_FENCE, 1)[0].strip()
+
+
+def parse_group(answer_text: str, fields: tuple[str, ...], name: str = "grupo") -> dict[str, str] | None:
+    """Valida la respuesta JSON de un grupo y devuelve el texto de cada campo.
+
+    Devuelve `None` si la respuesta no es JSON válido o no cumple el esquema:
+    eso es un fallo de formato, y quien llama lo registra en `unparsed_groups`
+    para que se vea. Devuelve un dict -- posiblemente vacío -- si el contrato se
+    cumplió, aunque el paper no reportara ninguno de los campos.
+
+    Esa distinción es la razón de ser de todo esto. Antes el formato se pedía en
+    prosa y se troceaba a mano, y "el modelo se saltó el campo" y "el paper no
+    lo dice" acababan siendo indistinguibles: los dos daban un informe en blanco.
+    Con el esquema, una clave que falta es un error de validación y un `null` es
+    una ausencia informada. Los campos son obligatorios y anulables justo para
+    poder separarlas (ver `schemas.py`).
     """
-    trozos: dict[str, str] = {}
-    campo_actual: str | None = None
-    lineas_actuales: list[str] = []
+    try:
+        crudo = json.loads(_strip_fence(answer_text))
+    except (json.JSONDecodeError, ValueError):
+        return None
 
-    def _cerrar() -> None:
-        """Guarda el campo que se estaba leyendo antes de pasar al siguiente."""
-        if campo_actual is not None:
-            trozos[campo_actual] = "\n".join(lineas_actuales).strip()
+    if not isinstance(crudo, dict):
+        return None
 
-    for linea in answer_text.splitlines():
-        etiqueta = linea.strip().lstrip("#").strip().lower() if linea.strip().startswith(_LABEL.strip()) else None
-        if etiqueta in fields:
-            _cerrar()
-            campo_actual, lineas_actuales = etiqueta, []
-        elif campo_actual is not None:
-            lineas_actuales.append(linea)
+    try:
+        validado = model_for_fields(name, fields).model_validate(crudo)
+    except ValidationError:
+        return None
 
-    _cerrar()
-    return {campo: texto for campo, texto in trozos.items() if texto}
+    # Los `null` se descartan aquí: para el resto del extractor un campo que el
+    # paper no reporta y uno que no vino son lo mismo -- ninguno da dato. La
+    # diferencia ya se aprovechó arriba, que es donde importaba.
+    return {
+        campo: str(valor).strip()
+        for campo, valor in validado.model_dump().items()
+        if valor is not None and not _is_empty_value(str(valor))
+    }
+
+
+# Valores que son una ausencia disfrazada de cadena. El esquema no puede
+# atraparlos: `"null"` es una cadena perfectamente válida, y el fallo ocurre
+# dentro del valor, no en la forma del objeto.
+#
+# Encontrado analizando un paper de QASPER, no el de siempre: el modelo devolvió
+# la cadena "null" en vez del literal JSON, y el informe citó `Pregunta: null
+# [pág. 10]` como si fuera un dato del paper. Validar la estructura no basta
+# cuando el modelo miente dentro de ella.
+_EMPTY_VALUES = frozenset({"null", "none", "nil", "n/a", "na", "-", "--", ""})
+
+
+def _is_empty_value(valor: str) -> bool:
+    """True si el valor es una ausencia escrita como texto en vez de como `null`."""
+    return valor.strip().strip('".').lower() in _EMPTY_VALUES
 
 
 def _extract_group(
@@ -187,10 +216,10 @@ def _extract_group(
 ) -> tuple[dict[str, SourcedItem | None], bool]:
     """Resuelve todos los campos de un grupo con una sola llamada al LLM.
 
-    Devuelve los campos y si la respuesta se pudo trocear. Cada campo conserva
-    su propia cita: el troceo devuelve su texto por separado y las páginas se
-    calculan sobre ese texto, no sobre la respuesta entera. Así un dato de la
-    página 7 no hereda la cita de otro de la 5.
+    Devuelve los campos y si la respuesta pasó la validación. Cada campo
+    conserva su propia cita: el esquema devuelve su texto por separado y las
+    páginas se calculan sobre ese texto, no sobre la respuesta entera. Así un
+    dato de la página 7 no hereda la cita de otro de la 5.
     """
     answer = answer_question(
         _group_question(group),
@@ -198,16 +227,16 @@ def _extract_group(
         store=store,
         llm=llm,
         system_prompt=_GROUP_PROMPT,
+        json_mode=True,
     )
 
-    trozos = split_by_field(answer.answer, group.fields)
-    # Un grupo sin ninguna etiqueta reconocible, pero con respuesta y sin ser
-    # una negativa, es un fallo de formato -- no un paper que calla. La
-    # distinción importa: lo segundo es información, lo primero es un error
-    # que hay que enseñar.
-    formato_roto = (
-        not trozos and bool(answer.sources) and not is_refusal(answer.answer)
-    )
+    trozos = parse_group(answer.answer, group.fields, group.name)
+    # `None` es fallo de validación. Sin fuentes no hubo ni llamada al modelo
+    # (ver NO_CONTEXT_MESSAGE en qa.py), así que eso no cuenta como formato
+    # roto: no hay paper que leer, no hay error de formato que denunciar.
+    formato_roto = trozos is None and bool(answer.sources)
+    if trozos is None:
+        trozos = {}
 
     resultados: dict[str, SourcedItem | None] = {}
     for campo in group.fields:
@@ -268,6 +297,9 @@ def run_extractor(state: GraphState, vector_store, llm) -> dict:
     recuperación (ver el comentario de GROUPS) y sí ahorra dos tercios del
     gasto -- que con la cuota del tier gratuito no es un detalle: una tanda de
     evaluación la agotaba.
+
+    El formato de la respuesta se pide como JSON y se valida contra un esquema
+    (`parse_group`). Los grupos que no lo cumplen quedan en `unparsed_groups`.
     """
     paper_id = state["paper_id"]
 

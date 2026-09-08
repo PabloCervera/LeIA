@@ -25,10 +25,15 @@ MULTI_PAPER_RULE = (
 
 
 # Marcadores de "esto el paper no lo dice". El SYSTEM_PROMPT obliga al modelo a
-# declararlo cuando el contexto no basta, pero lo hace en prosa libre: no hay
-# todavía ninguna señal estructurada que distinguir.
-# TODO: la solución de verdad es salida estructurada validada (Sprint 5);
-# esto es un parche honesto mientras tanto.
+# declararlo cuando el contexto no basta, pero lo hace en prosa libre.
+#
+# El Extractor ya no depende de esto: pide JSON y lo valida contra un esquema,
+# donde la ausencia es un `null` y no una frase que reconocer a ojo. Aquí sigue
+# haciendo falta por dos motivos, y ninguno se arregla con un esquema:
+#   1. En `--ask` la prosa es la salida que se quiere, no un formato a corregir.
+#   2. Un esquema valida la forma, no el contenido: el modelo puede meter una
+#      negativa dentro de una cadena perfectamente válida (ver `_EMPTY_VALUES`
+#      en extractor.py, que nació justo de eso).
 _NO_INFO_MARKERS = (
     "no tengo suficiente informacion",
     "no hay suficiente informacion",
@@ -104,6 +109,7 @@ def answer_question(
     top_k: int = DEFAULT_TOP_K,
     include_references: bool = False,
     system_prompt: str = SYSTEM_PROMPT,
+    json_mode: bool = False,
 ) -> Answer:
     """Responde a `question` usando solo el contenido del paper indicado.
 
@@ -145,7 +151,7 @@ def answer_question(
         {"role": "user", "content": f"Contexto:\n{context}\n\nPregunta: {question}"},
     ]
 
-    answer_text = llm.chat(messages)
+    answer_text = llm.chat(messages, json_mode=json_mode)
     sources = [
         Source(page=chunk.page, snippet=_snippet(chunk.text), paper_id=chunk.paper_id)
         for chunk in chunks

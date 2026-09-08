@@ -123,7 +123,13 @@ class GroqClient:
         # que la propia API pide, no machacarla.
         self._client = Groq(api_key=resolved_api_key, max_retries=max_retries)
 
-    def chat(self, messages: list[dict], temperature: float = 0.0, reasoning_effort: str | None = None) -> str:
+    def chat(
+        self,
+        messages: list[dict],
+        temperature: float = 0.0,
+        reasoning_effort: str | None = None,
+        json_mode: bool = False,
+    ) -> str:
         """Manda la conversación al modelo y devuelve el texto de la respuesta.
 
         Devuelve `""` si el modelo no produce contenido. Cualquier fallo de la
@@ -131,6 +137,13 @@ class GroqClient:
 
         Cada llamada suma su gasto a `self.usage`, para poder decir después
         cuántos tokens ha costado una operación.
+
+        `json_mode` obliga a la API a devolver un objeto JSON válido. Va
+        acoplado al razonamiento: comprobado contra la API, un modelo con
+        razonamiento activo mete su bloque `<think>` en la respuesta y la
+        validación del JSON falla con un 400. Solo funciona con
+        `reasoning_effort="none"`, que es lo que ya trae la configuración
+        para los modelos que razonan.
         """
         kwargs = {
             "model": self.model,
@@ -144,6 +157,8 @@ class GroqClient:
         resolved_effort = reasoning_effort or self.reasoning_effort
         if resolved_effort is not None:
             kwargs["reasoning_effort"] = resolved_effort
+        if json_mode:
+            kwargs["response_format"] = {"type": "json_object"}
 
         # Sin este envoltorio, un 404 de modelo retirado sube como excepción
         # nativa de `groq` y el CLI la deja escapar como traceback.
