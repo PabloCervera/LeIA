@@ -26,18 +26,20 @@ class _FakeChoice:
 
 
 class _FakeResponse:
-    def __init__(self, content: str | None):
+    def __init__(self, content: str | None, usage=None):
         self.choices = [_FakeChoice(content)]
+        self.usage = usage
 
 
 class _FakeCompletions:
     def __init__(self):
         self.response_content: str | None = "respuesta del modelo"
+        self.usage = None
         self.create_calls: list[dict] = []
 
     def create(self, **kwargs) -> _FakeResponse:
         self.create_calls.append(kwargs)
-        return _FakeResponse(self.response_content)
+        return _FakeResponse(self.response_content, usage=self.usage)
 
 
 class _FakeChat:
@@ -263,3 +265,81 @@ def test_the_output_cap_can_be_raised(configured_env, groq_instances) -> None:
     GroqClient(max_tokens=2000).chat([{"role": "user", "content": "hola"}])
 
     assert groq_instances[0].chat.completions.create_calls[0]["max_tokens"] == 2000
+
+
+# --- contabilidad de tokens ---------------------------------------------------
+
+
+class _FakeUsage:
+    """El objeto de uso que devuelve la API de Groq, con lo que se lee de él."""
+
+    def __init__(self, prompt_tokens: int, completion_tokens: int):
+        self.prompt_tokens = prompt_tokens
+        self.completion_tokens = completion_tokens
+
+
+def test_a_client_starts_without_having_spent_anything(configured_env, groq_instances) -> None:
+    assert GroqClient().usage.total_tokens == 0
+    assert GroqClient().usage.calls == 0
+
+
+def test_every_call_adds_up(configured_env, groq_instances) -> None:
+    """El tier gratuito tiene tres límites distintos y hasta ahora el sistema
+    no decía lo que gastaba: solo se descubría al chocar con uno."""
+    client = GroqClient()
+    groq_instances[0].chat.completions.usage = _FakeUsage(100, 20)
+
+    client.chat([{"role": "user", "content": "hola"}])
+    client.chat([{"role": "user", "content": "adiós"}])
+
+    assert client.usage.calls == 2
+    assert client.usage.prompt_tokens == 200
+    assert client.usage.completion_tokens == 40
+    assert client.usage.total_tokens == 240
+
+
+def test_a_response_without_usage_still_counts_the_call(configured_env, groq_instances) -> None:
+    """Contar mal es mejor que reventar por una estadística."""
+    client = GroqClient()
+
+    client.chat([{"role": "user", "content": "hola"}])
+
+    assert client.usage.calls == 1
+    assert client.usage.total_tokens == 0
+
+
+def test_the_summary_reads_like_a_sentence(configured_env, groq_instances) -> None:
+    client = GroqClient()
+    groq_instances[0].chat.completions.usage = _FakeUsage(1500, 300)
+    client.chat([{"role": "user", "content": "hola"}])
+
+    resumen = client.usage.summary()
+
+    assert "1 llamada" in resumen
+    assert "1.800 tokens" in resumen
+
+
+def test_a_client_that_never_called_says_so(configured_env, groq_instances) -> None:
+    assert GroqClient().usage.summary() == "sin llamadas al modelo"
+
+
+def test_each_client_counts_its_own_spending(configured_env, groq_instances) -> None:
+    """Se acumula por cliente y no globalmente: lo que se enseña es el gasto
+    de la operación en curso, no el de toda la sesión."""
+    primero, segundo = GroqClient(), GroqClient()
+    groq_instances[0].chat.completions.usage = _FakeUsage(10, 5)
+
+    primero.chat([{"role": "user", "content": "hola"}])
+
+    assert primero.usage.calls == 1
+    assert segundo.usage.calls == 0
+
+
+def test_the_separator_between_the_two_figures_survives(configured_env, groq_instances) -> None:
+    """Regresión: formatear los miles sobre la frase entera convertía también
+    la coma que separa entrada y salida, y quedaba "1.898 de entrada. 19"."""
+    client = GroqClient()
+    groq_instances[0].chat.completions.usage = _FakeUsage(1898, 19)
+    client.chat([{"role": "user", "content": "hola"}])
+
+    assert "1.898 de entrada, 19 de salida" in client.usage.summary()

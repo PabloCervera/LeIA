@@ -20,7 +20,9 @@ Cerrado en la última sesión: los dos supuestos sobre LangGraph confirmados con
 
 **Sprint 4 — en curso.** Preguntar a varios papers a la vez (`--ask` sin `--paper-id`) y tabla comparativa (`--compare`) funcionando; la comparación no gasta LLM porque reutiliza las extracciones guardadas. Queda la detección de contradicciones. Ver sección 5.
 
-**Sprints 5 y 6 — no iniciados**, solo diseñados a nivel de alcance en el roadmap original.
+**Interfaz web funcionando** (`streamlit run app.py`), adelantada del Sprint 5 porque la prioridad acordada era el uso. Ver sección 6.
+
+**El resto del Sprint 5 y el 6 — no iniciados**: guardrails con Pydantic, filtro de prompt injection, FastAPI, Docker y despliegue.
 
 ---
 
@@ -302,7 +304,7 @@ leia/
 └── .github/workflows/tests.yml  # CI: la suite en cada push y PR
 ```
 
-**317 tests en verde**, todos offline y sin necesidad de API key.
+**329 tests en verde**, todos offline y sin necesidad de API key.
 
 ### 4.2 Decisiones cerradas
 
@@ -483,7 +485,7 @@ Es lo que el Verificador encontró: `metrics` citaba la página 6 y diez de sus 
 
 ### 4.10 Bugs nuevos (16 y 17)
 
-**16. La normalización numérica corrompía las cifras de las tablas.** Descrito en 4.8. Patrón: una heurística razonable sobre el papel (quitar separadores de millar) que se rompe con el formato real de un PDF. Es la tercera vez en el proyecto que pasa lo mismo — ver patrón 3 de la sección 7.
+**16. La normalización numérica corrompía las cifras de las tablas.** Descrito en 4.8. Patrón: una heurística razonable sobre el papel (quitar separadores de millar) que se rompe con el formato real de un PDF. Es la tercera vez en el proyecto que pasa lo mismo — ver patrón 3 de la sección 8.
 
 **17. El adaptador del juez ignoraba `n`.** `response_relevancy` pide varias generaciones y promedia; devolver una sola no da error, solo deja la métrica apoyada en una muestra. Ragas lo avisaba por consola (`LLM returned 1 generations instead of requested 3`) y el aviso pasaba desapercibido entre el ruido. **Fix**: honrar `n`, a costa de n llamadas.
 
@@ -604,7 +606,7 @@ Idéntico. Agrupar pierde una página en `dataset` y gana una en `methodology`: 
 
 Los dos salieron de la propia agrupación, y los dos se midieron antes de tocar nada.
 
-**1. El fallo de formato ya no se disfraza de paper vacío.** La agrupación introdujo un riesgo nuevo: si el modelo deja de poner las etiquetas, el troceo devuelve vacío y el informe sale entero en "no especificado" — igual que un paper que no reporta nada. Es el patrón 2 de la sección 7 otra vez, y esta vez lo habría metido yo.
+**1. El fallo de formato ya no se disfraza de paper vacío.** La agrupación introdujo un riesgo nuevo: si el modelo deja de poner las etiquetas, el troceo devuelve vacío y el informe sale entero en "no especificado" — igual que un paper que no reporta nada. Es el patrón 2 de la sección 8 otra vez, y esta vez lo habría metido yo.
 
 `ExtractionResult` lleva ahora `unparsed_groups`, y el CLI avisa. La distinción que importa está en el código: un grupo cuya respuesta es una negativa **no** es un fallo de formato — que el paper calle es información; que el modelo no respete el formato es un error. Confundirlos haría el aviso inútil.
 
@@ -740,13 +742,51 @@ Responde a una pregunta que alguien se hace de verdad: *de estos papers, ¿cuál
 
 ---
 
-## 6. Sprints 5 y 6 — no iniciados (alcance previsto)
+## 6. Interfaz web (2026-09-08)
+
+`streamlit run app.py`. Cuatro pestañas sobre lo que ya existía: **Biblioteca** (subir un PDF arrastrándolo y ver lo ingestado), **Preguntar** (a uno, a varios o a todos, con las fuentes desplegables), **Informe** (el análisis de reproducibilidad con su verificación) y **Comparar** (el checklist enfrentado).
+
+Adelantada del Sprint 5 a propósito: la prioridad acordada era el uso, y de ese sprint es la única pieza que lo toca. Guardrails, prompt injection, Docker y despliegue siguen aplazados.
+
+### 6.1 Decisiones
+
+- **Streamlit y no FastAPI + frontend.** Es el camino corto a algo enseñable, y son 8 paquetes frente a los 28 de Ragas. Vive en `requirements-ui.txt` aparte: quien solo quiera el CLI no carga con ella.
+- **`src/pipeline.py`**: las operaciones (ingestar, analizar) devolviendo datos en vez de imprimirlos. La interfaz no puede usar las del CLI porque están mezcladas con `print`.
+- **El CLI no se tocó.** Decisión explícita: funciona y está commiteado. El coste es que la secuencia parsear→trocear→indexar vive en dos sitios; está anotado en `pipeline.py` para que se unifique en cuanto una de las dos cambie.
+- **`@st.cache_resource` para el store y el LLM.** Streamlit reejecuta el script entero en cada interacción, y montar el store carga el modelo de embeddings: sin cachearlo, cada clic tardaría segundos y la interfaz sería inusable. Es el detalle técnico que decide si esto funciona o no.
+- **Sin API key la aplicación sigue siendo útil.** `get_llm()` devuelve `None` en vez de reventar: ingestar y comparar no necesitan LLM, y solo las pestañas que sí lo usan avisan.
+- **Nada se consulta al cargar.** Abrir la aplicación no gasta cuota: todo va detrás de un botón, y el de analizar dice antes lo que cuesta ("3 llamadas, algo menos de un minuto"). Con tres límites distintos en el tier gratuito, una interfaz que consultara sola se volvería inusable.
+- **El aviso de formato roto y el de extracción caducada se propagan a la interfaz**, no solo al CLI. Eran las dos señales que distinguen "el paper no lo dice" de "algo falló", y perderlas en la versión gráfica habría sido volver al fallo silencioso.
+
+### 6.2 Contabilidad de tokens
+
+`GroqClient` acumula lo que gasta y el CLI y la interfaz lo enseñan:
+
+```
+[1 llamada · 1.917 tokens (1.898 de entrada, 19 de salida)]
+```
+
+Es la versión mínima y útil del panel de costes que se aplazó del Sprint 4, y sale de haber chocado cuatro veces con los límites del tier gratuito sin que el sistema dijera nunca lo que consumía: solo se descubría al toparse con uno.
+
+**Y confirma de paso una decisión anterior**: en esa consulta, 1.898 tokens de entrada frente a 19 de salida. El gasto lo domina el contexto, que es exactamente el razonamiento por el que agrupar las llamadas del Extractor solo servía si se agrupaba también la recuperación (ver 4.13).
+
+Se acumula por cliente y no globalmente, para que lo que se enseñe sea el gasto de la operación en curso. Y un `usage` ausente en la respuesta no rompe la cuenta: se registra la llamada y se dan sus tokens por desconocidos, porque reventar por una estadística sería peor que contar mal.
+
+**Bug de formato encontrado al probarlo contra la API real**: separar los miles a la española con un `.replace(",", ".")` sobre la frase entera convertía también la coma que separa las dos cifras — quedaba "1.898 de entrada. 19 de salida". Se formatea número a número, con test de regresión.
+
+### 6.3 Cómo se probó
+
+Con `streamlit.testing.v1.AppTest`, que ejecuta `app.py` de verdad en vez de comprobar solo que importe: 5 tests que verifican que el script corre sin excepciones, que las cuatro pestañas están, y que **no se consulta al modelo hasta pulsar un botón**. Se saltan solos si Streamlit no está instalado, igual que los de Ragas, así que el CI sigue pasando sin la dependencia — comprobado.
+
+---
+
+## 7. Sprints 5 y 6 — lo que queda (alcance previsto)
 ### Sprint 5 — Guardrails, streaming y despliegue
 - Validación estricta de esquema de salida en cada agente (Pydantic).
 - Filtro de prompt injection (heurístico + clasificador) — relevante porque el contenido llega desde PDFs, una superficie de entrada no totalmente controlada.
 - Streaming de respuestas vía FastAPI + WebSocket.
 - `api.py`: endpoints `/ingest`, `/ask`, `/compare`, `/papers/status`.
-- Dashboard (Streamlit o Next.js).
+- ~~Dashboard~~ — hecho y adelantado, ver sección 6.
 - Docker Compose + GitHub Actions (lint + tests + evals en cada PR) + despliegue en Fly.io/Render (free tier).
 
 ### Sprint 6 (opcional) — Fine-tuning
@@ -755,7 +795,7 @@ Responde a una pregunta que alguien se hace de verdad: *de estos papers, ¿cuál
 
 ---
 
-## 7. Patrones que se repiten en los 19 bugs
+## 8. Patrones que se repiten en los 19 bugs
 
 Los 19 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprint 1), **3.5** (los 7 del Sprint 2) y **4.7**, **4.10** y **4.12** (los 5 del Sprint 3). Lo que sigue es la lectura de conjunto, que solo aparece al tener las dos tandas juntas — es la parte con más valor de todo el historial de bugs:
 
@@ -772,7 +812,7 @@ Los 19 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprin
 
 ---
 
-## 8. Metodología de trabajo seguida hasta ahora
+## 9. Metodología de trabajo seguida hasta ahora
 
 Cada módulo se ha construido con el mismo ciclo: explicación del concepto → el usuario escribe una primera versión → revisión detallada (a veces verificando con código ejecutado, no solo a ojo) → corrección de bugs reales encontrados → tests escritos por el usuario → revisión de los tests. Esto explica por qué el Sprint 1, aunque más lento que generar el código de golpe, ha producido un repositorio con bugs reales ya depurados y entendidos, no solo "código que compila".
 

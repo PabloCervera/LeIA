@@ -2,7 +2,7 @@
 
 > Un **LE**ctor con **IA**: asistente para revisión de literatura científica, con RAG citado a nivel de página. Segundo proyecto de portfolio, complementario a VigIA.
 
-**Estado actual: Sprints 1 a 3 completos, Sprint 4 en curso.** Pipeline de RAG funcionando de extremo a extremo — ingesta de un PDF, chunking, embeddings, indexado en una base vectorial y preguntas en lenguaje natural con respuesta basada únicamente en el contenido del paper, citando la página de cada fuente usada. Sobre ese pipeline, el Sprint 2 añade tres agentes orquestados con LangGraph (Extractor, Rigor y Resumen) detrás de `--analyze`: extraen los datos del paper campo a campo, los evalúan contra un subconjunto del *ML Reproducibility Checklist* y producen un informe con las páginas citadas. El Sprint 3 añade la infraestructura de evaluación: un dataset dorado anotado a mano, un runner que puntúa el sistema contra él, una evaluación de solo recuperación que no gasta LLM, y QASPER convertido para medir con cientos de papers en vez de uno. Y añade el **Agente Verificador**, que contrasta cada dato del informe contra la página que dice citar antes de enseñarlo. El Comparador y la observabilidad llegan después — ver [Roadmap](#roadmap).
+**Estado actual: Sprints 1 a 4 completos, con interfaz web.** Pipeline de RAG funcionando de extremo a extremo — ingesta de un PDF, chunking, embeddings, indexado en una base vectorial y preguntas en lenguaje natural con respuesta basada únicamente en el contenido del paper, citando la página de cada fuente usada. Sobre ese pipeline, el Sprint 2 añade tres agentes orquestados con LangGraph (Extractor, Rigor y Resumen) detrás de `--analyze`: extraen los datos del paper campo a campo, los evalúan contra un subconjunto del *ML Reproducibility Checklist* y producen un informe con las páginas citadas. El Sprint 3 añade la infraestructura de evaluación: un dataset dorado anotado a mano, un runner que puntúa el sistema contra él, una evaluación de solo recuperación que no gasta LLM, y QASPER convertido para medir con cientos de papers en vez de uno. Y añade el **Agente Verificador**, que contrasta cada dato del informe contra la página que dice citar antes de enseñarlo. El Comparador y la observabilidad llegan después — ver [Roadmap](#roadmap).
 
 ---
 
@@ -69,6 +69,7 @@ leia/
 │   │   ├── comparator.py     # Compara el checklist entre papers (sin LLM)
 │   │   └── orchestrator.py   # build_graph() / run() con LangGraph
 │   ├── analysis_store.py      # Guarda las extracciones para no reextraer al comparar
+│   ├── pipeline.py            # Las operaciones sin presentación, para la interfaz
 │   ├── config.py              # GROQ_API_KEY, GROQ_MODEL, etc. — única fuente de verdad
 │   └── ingest_cli.py           # CLI: --pdf, --ask, --analyze
 ├── evals/                       # Sprint 3 — la vara de medir
@@ -83,8 +84,10 @@ leia/
 │   └── results/              # Informes de cada ejecución, para comparar
 ├── .github/workflows/           # CI: la suite en cada push y PR
 ├── test/                        # pytest — todos offline (FakeEmbedder, FakeLLM, FakeStore)
+├── app.py                       # Interfaz web (streamlit run app.py)
 ├── requirements.txt             # Núcleo: lo que necesita el RAG
 ├── requirements-evals.txt       # Opcional: solo para las evaluaciones
+├── requirements-ui.txt          # Opcional: solo para la interfaz web
 ├── pytest.ini
 ├── ESTADO_PROYECTO_LEIA.md      # Estado por sprint, decisiones de diseño y bugs reales
 └── README.md
@@ -116,6 +119,19 @@ CHROMA_DIR=            # opcional — por defecto data/chroma
 `SentenceTransformerEmbedder` descarga el modelo de embeddings (open-source, gratuito) la primera vez que se usa — necesita conexión a internet solo en ese momento, no en llamadas posteriores.
 
 ## Uso
+
+### Interfaz web
+
+```bash
+pip install -r requirements-ui.txt
+streamlit run app.py
+```
+
+Cuatro pestañas: subir papers, preguntar a uno o a todos, ver el informe de
+reproducibilidad y comparar varios. Nada se consulta al modelo hasta que pulsas
+un botón.
+
+### Terminal
 
 ```bash
 # Ingestar un PDF local (el identificador se deduce del nombre del fichero)
@@ -196,7 +212,7 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 - **La calidad del informe depende de la recuperación**: el RAG puede no traer la sección de método y el checklist lo marca como no reportado. Una ausencia puede ser del recuperador y no del paper.
 - **La cita solo cubre lo que se puede comprobar léxicamente.** Las páginas que se citan son aquellas cuyo texto contiene las cifras y siglas del dato; una afirmación en prosa, sin nada contrastable, cae al criterio antiguo (el fragmento más relevante) y puede señalar de más.
 - **El Agente Rigor decide `CUMPLE` vs `PARCIAL` por longitud de la respuesta**, una heurística sin validar más allá del primer paper real. La solución estable es salida estructurada validada (Sprint 5).
-- **El tier gratuito de Groq tiene tres límites distintos**: 200.000 tokens al día, 8.000 por minuto y 1.000 de salida por minuto. El cliente reintenta respetando `Retry-After` y acota la salida con `GROQ_MAX_TOKENS`, pero condiciona cuántos experimentos caben en un día y cómo se monta el CI.
+- **Cada operación dice lo que ha costado** en llamadas y tokens, al terminar. El tier gratuito de Groq tiene tres límites distintos: 200.000 tokens al día, 8.000 por minuto y 1.000 de salida por minuto. El cliente reintenta respetando `Retry-After` y acota la salida con `GROQ_MAX_TOKENS`, pero condiciona cuántos experimentos caben en un día y cómo se monta el CI.
 - `--analyze` cuesta 3 llamadas al LLM por paper: los 9 campos se agrupan por afinidad en tres consultas. Se comprobó antes de hacerlo que agrupar no pierde recuperación (cobertura de páginas 12/13 en ambos casos).
 - `SimplePDFParser` no detecta secciones reales, solo páginas — un `GrobidParser` con estructura real es una posible mejora futura, no implementada en este sprint.
 - PDFs escaneados sin texto extraíble no están soportados; haría falta añadir OCR.
@@ -210,8 +226,8 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 | 1 | Pipeline RAG de extremo a extremo | Completo |
 | 2 | Agentes Extractor, Rigor y Resumen con LangGraph | Completo |
 | 3 | Agente Verificador, evals con QASPER + Ragas, CI | Completo |
-| 4 | Agente Comparador multi-paper, Langfuse, coste por request | **En curso** |
-| 5 | Guardrails (Pydantic, prompt injection), FastAPI, Docker, despliegue | No iniciado |
+| 4 | Multi-paper y comparación de reproducibilidad | Completo (Langfuse aplazado) |
+| 5 | Guardrails (Pydantic, prompt injection), FastAPI, Docker, despliegue | Dashboard hecho |
 | 6 | Fine-tuning con LoRA (opcional) | No iniciado |
 
 El alcance detallado de cada sprint, las decisiones de diseño y los bugs reales encontrados están en [`ESTADO_PROYECTO_LEIA.md`](ESTADO_PROYECTO_LEIA.md).

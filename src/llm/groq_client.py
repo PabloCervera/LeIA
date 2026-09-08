@@ -2,9 +2,62 @@
 errores a una jerarquía propia para que el resto del proyecto no tenga que
 importar nada de la librería `groq`.
 """
+from dataclasses import dataclass
+
 from groq import APIError, Groq
 
 from src.config import GROQ_API_KEY, GROQ_MAX_TOKENS, GROQ_MODEL, GROQ_REASONING_EFFORT
+
+
+@dataclass
+class Usage:
+    """Tokens gastados por un cliente a lo largo de su vida.
+
+    Existe porque el tier gratuito tiene tres límites (200.000 tokens al día,
+    8.000 por minuto y 1.000 de salida por minuto) y hasta ahora el sistema no
+    decía lo que consumía: solo se descubría al chocar con uno de ellos.
+    """
+
+    calls: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+
+    @property
+    def total_tokens(self) -> int:
+        """Entrada más salida, que es lo que cuentan los límites diarios."""
+        return self.prompt_tokens + self.completion_tokens
+
+    def add(self, usage) -> None:
+        """Suma el gasto de una respuesta de la API.
+
+        Un `usage` ausente no rompe la cuenta: se registra la llamada y se dan
+        sus tokens por desconocidos. Contar mal es mejor que reventar por una
+        estadística.
+        """
+        self.calls += 1
+        if usage is None:
+            return
+        self.prompt_tokens += getattr(usage, "prompt_tokens", 0) or 0
+        self.completion_tokens += getattr(usage, "completion_tokens", 0) or 0
+
+    def summary(self) -> str:
+        """Una línea legible con lo gastado.
+
+        Los miles se separan con punto, a la española. Se formatea número a
+        número y no sobre la frase entera: hacerlo sobre la frase convertía
+        también la coma que separa las dos cifras.
+        """
+        if not self.calls:
+            return "sin llamadas al modelo"
+
+        def miles(valor: int) -> str:
+            return f"{valor:,}".replace(",", ".")
+
+        llamadas = "llamada" if self.calls == 1 else "llamadas"
+        return (
+            f"{self.calls} {llamadas} · {miles(self.total_tokens)} tokens "
+            f"({miles(self.prompt_tokens)} de entrada, {miles(self.completion_tokens)} de salida)"
+        )
 
 
 class GroqError(RuntimeError):
@@ -61,6 +114,9 @@ class GroqClient:
         # si el modelo configurado razona o no.
         self.reasoning_effort = reasoning_effort or GROQ_REASONING_EFFORT
         self.max_tokens = max_tokens or GROQ_MAX_TOKENS
+        # Se acumula por cliente y no globalmente: así el gasto que se enseña
+        # es el de la operación en curso, no el de toda la sesión.
+        self.usage = Usage()
         # max_retries alto a propósito: el tier gratuito limita por minuto
         # (8.000 tokens/min), y una tanda de evaluación lo supera de largo. El
         # SDK respeta la cabecera Retry-After, así que reintentar es esperar lo
@@ -72,6 +128,9 @@ class GroqClient:
 
         Devuelve `""` si el modelo no produce contenido. Cualquier fallo de la
         API sube como `GroqAPIError`, nunca como excepción de la librería.
+
+        Cada llamada suma su gasto a `self.usage`, para poder decir después
+        cuántos tokens ha costado una operación.
         """
         kwargs = {
             "model": self.model,
@@ -94,6 +153,8 @@ class GroqClient:
             raise GroqAPIError(
                 f"La API de Groq falló usando el modelo {self.model!r}: {error}"
             ) from error
+
+        self.usage.add(getattr(response, "usage", None))
 
         content = response.choices[0].message.content
         if content is None:

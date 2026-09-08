@@ -1,0 +1,10 @@
+# Dependencias SOLO de la interfaz web. El CLI funciona sin ellas.
+# Instalar con:  pip install -r requirements-ui.txt
+#
+# Se separan de requirements.txt por el mismo criterio que las de evaluación:
+# quien solo quiera el RAG por terminal no tiene por qué cargar con esto.
+# Son 8 paquetes, bastante menos que los 28 de Ragas.
+
+-r requirements.txt
+
+streamlit==1.63.0

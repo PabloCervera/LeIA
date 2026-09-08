@@ -414,6 +414,7 @@ def main() -> None:
 
         print(result.answer)
         print_sources(result.sources)
+        print(f"\n[{llm.usage.summary()}]")
         return
 
     if args.analyze:
@@ -423,6 +424,7 @@ def main() -> None:
         try:
             llm = GroqClient()
             analyze(args.paper_id, llm)
+            print(f"[{llm.usage.summary()}]\n")
         except GroqError as error:
             sys.exit(str(error))
         return
