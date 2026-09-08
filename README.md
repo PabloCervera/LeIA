@@ -71,6 +71,7 @@ leia/
 │   ├── analysis_store.py      # Guarda las extracciones para no reextraer al comparar
 │   ├── pipeline.py            # Las operaciones sin presentación, para la interfaz
 │   ├── agents/schemas.py      # Esquema Pydantic que valida lo que extrae el LLM
+│   ├── security/injection.py  # Detecta papers que intentan dar órdenes al modelo
 │   ├── config.py              # GROQ_API_KEY, GROQ_MODEL, etc. — única fuente de verdad
 │   └── ingest_cli.py           # CLI: --pdf, --ask, --analyze
 ├── evals/                       # Sprint 3 — la vara de medir
@@ -228,7 +229,7 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 | 2 | Agentes Extractor, Rigor y Resumen con LangGraph | Completo |
 | 3 | Agente Verificador, evals con QASPER + Ragas, CI | Completo |
 | 4 | Multi-paper y comparación de reproducibilidad | Completo (Langfuse aplazado) |
-| 5 | Guardrails (Pydantic, prompt injection), FastAPI, Docker, despliegue | Dashboard y Pydantic hechos |
+| 5 | Guardrails (Pydantic, prompt injection), FastAPI, Docker, despliegue | Falta FastAPI, Docker y despliegue |
 | 6 | Fine-tuning con LoRA (opcional) | No iniciado |
 
 El alcance detallado de cada sprint, las decisiones de diseño y los bugs reales encontrados están en [`ESTADO_PROYECTO_LEIA.md`](ESTADO_PROYECTO_LEIA.md).

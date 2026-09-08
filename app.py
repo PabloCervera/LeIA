@@ -13,7 +13,7 @@ from src.analysis_store import NotAnalyzedError, load_extraction
 from src.embeddings.embedder import SentenceTransformerEmbedder
 from src.ingest.parser import ParserError
 from src.llm.groq_client import GroqClient, GroqError
-from src.pipeline import analyze_paper, ingest_pdf
+from src.pipeline import analyze_paper, ingest_pdf, scan_paper_for_injection
 from src.rag.qa import answer_question
 from src.vectorstore.chroma_store import ChromaStore
 
@@ -118,6 +118,7 @@ def pantalla_biblioteca() -> None:
                     f"**{resultado.paper.title}**  \n"
                     f"{resultado.pages} páginas · {resultado.chunks_indexed} fragmentos indexados"
                 )
+                mostrar_aviso_inyeccion(resultado.injection_findings)
             except (FileNotFoundError, ParserError) as error:
                 st.error(str(error))
             finally:
@@ -221,13 +222,36 @@ def pantalla_informe() -> None:
         return
 
     st.caption(llm.usage.summary())
-    mostrar_informe(estado)
+    mostrar_informe(estado, paper_id)
 
 
-def mostrar_informe(estado: dict) -> None:
+def mostrar_aviso_inyeccion(hallazgos) -> None:
+    """Avisa de texto del paper que va dirigido al modelo en vez de al lector.
+
+    Avisa y no bloquea, igual que el CLI: un paper legítimo sobre prompt
+    injection contendría estas mismas frases. Quien decide es quien lee.
+    """
+    if not hallazgos:
+        return
+
+    st.warning(
+        "Este paper contiene texto que parece dirigido al modelo, no al lector. "
+        "Puede ser un intento de manipular el informe."
+    )
+    with st.expander(f"Ver las {len(hallazgos)} coincidencias"):
+        for hallazgo in hallazgos:
+            st.markdown(f"- {hallazgo.describe()}")
+
+
+def mostrar_informe(estado: dict, paper_id: str = "") -> None:
     """Pinta el resultado del grafo de agentes."""
     extraction = estado["extraction"]
     evaluation = estado["evaluation"]
+
+    # Se repite aquí el aviso de la ingesta: el informe es lo que se lee y se
+    # guarda, y es al analizar cuando ese texto entra en el contexto del modelo.
+    if paper_id:
+        mostrar_aviso_inyeccion(scan_paper_for_injection(paper_id, get_store()))
 
     if extraction.unparsed_groups:
         st.warning(

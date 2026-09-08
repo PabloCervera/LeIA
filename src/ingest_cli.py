@@ -16,6 +16,7 @@ from src.ingest.chunker import Chunker
 from src.ingest.parser import ParserError, SimplePDFParser
 from src.llm.groq_client import GroqClient, GroqError
 from src.rag.qa import answer_question
+from src.security.injection import scan_pages
 from src.vectorstore.chroma_store import ChromaStore
 
 
@@ -42,6 +43,28 @@ def ingest(pdf_path: Path, paper_id: str) -> None:
     print(f"Ingestado como '{paper_id}'")
     print(f"  {paper.title}")
     print(f"  {len(paper.page_list)} páginas, {indexed} fragmentos indexados")
+
+    hallazgos = scan_pages({pagina.page_number: pagina.text for pagina in paper.page_list})
+    print_injection_warning(hallazgos)
+
+
+def print_injection_warning(hallazgos) -> None:
+    """Avisa de que el paper contiene texto dirigido al modelo, si lo hay.
+
+    Avisa, no bloquea. Un paper legítimo *sobre* prompt injection contendría
+    estas mismas frases, y negarse a ingestarlo sería peor que el ataque que se
+    intenta evitar. Quien decide es quien lee, que es el único con contexto para
+    hacerlo; lo que no puede pasar es que no se entere.
+    """
+    if not hallazgos:
+        return
+
+    print()
+    print("  ⚠  AVISO: este paper contiene texto que parece dirigido al modelo,")
+    print("     no al lector. Puede ser un intento de manipular el informe.")
+    for hallazgo in hallazgos:
+        print(f"       · {hallazgo.describe()}")
+    print("     Revisa esas páginas antes de fiarte de lo que diga el análisis.")
 
 
 def list_papers() -> None:
@@ -184,6 +207,11 @@ def analyze(paper_id: str, llm) -> None:
     extraction = final_state["extraction"]
     evaluation = final_state["evaluation"]
     print_report(paper_id, extraction, evaluation, summary, final_state["verification"])
+
+    # Se repite el aviso aquí y no solo al ingestar porque es al analizar cuando
+    # ese texto entra de verdad en el contexto del modelo -- y porque el informe
+    # es lo que la gente lee y guarda, no la línea de la ingesta.
+    print_injection_warning(scan_pages(store.get_paper_text(paper_id)))
 
     # Se guarda para que --compare no tenga que reextraer: comparar tres papers
     # costaría si no 9 llamadas al LLM por comparación.

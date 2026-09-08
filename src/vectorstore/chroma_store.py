@@ -143,6 +143,22 @@ class ChromaStore:
 
         return len(self.collection.get(where={"paper_id": paper_id})["ids"])
 
+    def get_paper_text(self, paper_id: str) -> dict[int, str]:
+        """Todo el texto indexado de un paper, agrupado por página.
+
+        Tampoco usa embeddings: filtra por metadatos. Existe para poder revisar
+        un paper entero sin recuperar nada -- por ejemplo, para buscar en él
+        intentos de inyección de instrucciones, donde mirar solo los fragmentos
+        recuperados dejaría fuera justo la página que interesa.
+        """
+        found = self.collection.get(where={"paper_id": paper_id})
+
+        por_pagina: dict[int, str] = {}
+        for document, metadata in zip(found["documents"], found["metadatas"]):
+            page = int(metadata.get("page", 0))
+            por_pagina[page] = por_pagina.get(page, "") + "\n" + (document or "")
+        return por_pagina
+
     def get_by_pages(
         self,
         paper_id: str,

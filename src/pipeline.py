@@ -16,6 +16,7 @@ from src.agents.orchestrator import run as run_agents
 from src.analysis_store import save_extraction
 from src.ingest.chunker import Chunker
 from src.ingest.parser import Paper, SimplePDFParser
+from src.security.injection import InjectionFinding, scan_pages
 from src.vectorstore.chroma_store import ChromaStore
 
 
@@ -25,6 +26,10 @@ class IngestResult:
 
     paper: Paper
     chunks_indexed: int
+    # Texto del PDF que intenta dar órdenes al modelo. Se avisa al ingestar, no
+    # solo al analizar, para que se sepa antes de gastar cuota en un paper que
+    # a lo mejor no se quiere analizar.
+    injection_findings: tuple[InjectionFinding, ...] = ()
 
     @property
     def pages(self) -> int:
@@ -42,7 +47,26 @@ def ingest_pdf(pdf_path: Path, paper_id: str, store: ChromaStore) -> IngestResul
     paper = SimplePDFParser().parse(pdf_path, paper_id)
     chunks = Chunker().split(paper)
     indexed = store.add_chunks(chunks, paper_title=paper.title)
-    return IngestResult(paper=paper, chunks_indexed=indexed)
+
+    # Se revisa el texto parseado, no los chunks: el troceo puede partir una
+    # inyección en dos y dejarla sin reconocer por ninguna de las dos mitades.
+    paginas = {pagina.page_number: pagina.text for pagina in paper.page_list}
+
+    return IngestResult(
+        paper=paper,
+        chunks_indexed=indexed,
+        injection_findings=tuple(scan_pages(paginas)),
+    )
+
+
+def scan_paper_for_injection(paper_id: str, store: ChromaStore) -> list[InjectionFinding]:
+    """Revisa un paper ya ingestado en busca de instrucciones dirigidas al modelo.
+
+    Se vuelve a mirar al analizar y no solo al ingestar porque es al analizar
+    cuando ese texto entra de verdad en el contexto del LLM, y porque un paper
+    puede haberse ingestado antes de que existiera esta comprobación.
+    """
+    return scan_pages(store.get_paper_text(paper_id))
 
 
 def analyze_paper(paper_id: str, store: ChromaStore, llm) -> dict:
