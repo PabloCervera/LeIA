@@ -61,3 +61,44 @@ def test_an_empty_path_does_not_become_the_working_directory(monkeypatch) -> Non
 
     assert ruta != Path(".")
     assert ruta == Path("/datos/por/defecto")
+
+
+def test_surrounding_quotes_are_stripped(monkeypatch) -> None:
+    """No todos los lectores de `.env` quitan las comillas igual.
+
+    `python-dotenv` y el `env_file` de `docker compose` sí; `docker run
+    --env-file` no. Con GROQ_API_KEY="gsk_..." en el .env, ese camino entrega la
+    clave con las comillas dentro y la autenticación falla con un error que no
+    menciona las comillas por ningún lado. Comprobado con los dos comandos.
+    """
+    monkeypatch.setenv("LEIA_TEST_VAR", '"qwen/qwen3.6-27b"')
+
+    assert _env("LEIA_TEST_VAR") == "qwen/qwen3.6-27b"
+
+
+def test_single_quotes_are_stripped_too(monkeypatch) -> None:
+    """Un .env escrito con comillas simples tiene el mismo problema."""
+    monkeypatch.setenv("LEIA_TEST_VAR", "'valor'")
+
+    assert _env("LEIA_TEST_VAR") == "valor"
+
+
+def test_quotes_inside_the_value_are_left_alone(monkeypatch) -> None:
+    """Solo se quitan las que envuelven: una comilla interna es parte del dato."""
+    monkeypatch.setenv("LEIA_TEST_VAR", 'dice "hola" y ya')
+
+    assert _env("LEIA_TEST_VAR") == 'dice "hola" y ya'
+
+
+def test_an_unbalanced_quote_is_not_stripped(monkeypatch) -> None:
+    """Quitar solo una de las dos dejaría un valor peor que el original."""
+    monkeypatch.setenv("LEIA_TEST_VAR", '"sin cerrar')
+
+    assert _env("LEIA_TEST_VAR") == '"sin cerrar'
+
+
+def test_a_quoted_empty_value_falls_back_to_the_default(monkeypatch) -> None:
+    """`VAR=""` es tan vacío como `VAR=`, y debe comportarse igual."""
+    monkeypatch.setenv("LEIA_TEST_VAR", '""')
+
+    assert _env("LEIA_TEST_VAR", "800") == "800"

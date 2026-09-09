@@ -304,7 +304,7 @@ leia/
 └── .github/workflows/tests.yml  # CI: la suite en cada push y PR
 ```
 
-**347 tests en verde**, todos offline y sin necesidad de API key.
+**386 tests en verde**, todos offline y sin necesidad de API key.
 
 ### 4.2 Decisiones cerradas
 
@@ -485,7 +485,7 @@ Es lo que el Verificador encontró: `metrics` citaba la página 6 y diez de sus 
 
 ### 4.10 Bugs nuevos (16 y 17)
 
-**16. La normalización numérica corrompía las cifras de las tablas.** Descrito en 4.8. Patrón: una heurística razonable sobre el papel (quitar separadores de millar) que se rompe con el formato real de un PDF. Es la tercera vez en el proyecto que pasa lo mismo — ver patrón 3 de la sección 11.
+**16. La normalización numérica corrompía las cifras de las tablas.** Descrito en 4.8. Patrón: una heurística razonable sobre el papel (quitar separadores de millar) que se rompe con el formato real de un PDF. Es la tercera vez en el proyecto que pasa lo mismo — ver patrón 3 de la sección 12.
 
 **17. El adaptador del juez ignoraba `n`.** `response_relevancy` pide varias generaciones y promedia; devolver una sola no da error, solo deja la métrica apoyada en una muestra. Ragas lo avisaba por consola (`LLM returned 1 generations instead of requested 3`) y el aviso pasaba desapercibido entre el ruido. **Fix**: honrar `n`, a costa de n llamadas.
 
@@ -606,7 +606,7 @@ Idéntico. Agrupar pierde una página en `dataset` y gana una en `methodology`: 
 
 Los dos salieron de la propia agrupación, y los dos se midieron antes de tocar nada.
 
-**1. El fallo de formato ya no se disfraza de paper vacío.** La agrupación introdujo un riesgo nuevo: si el modelo deja de poner las etiquetas, el troceo devuelve vacío y el informe sale entero en "no especificado" — igual que un paper que no reporta nada. Es el patrón 2 de la sección 11 otra vez, y esta vez lo habría metido yo.
+**1. El fallo de formato ya no se disfraza de paper vacío.** La agrupación introdujo un riesgo nuevo: si el modelo deja de poner las etiquetas, el troceo devuelve vacío y el informe sale entero en "no especificado" — igual que un paper que no reporta nada. Es el patrón 2 de la sección 12 otra vez, y esta vez lo habría metido yo.
 
 `ExtractionResult` lleva ahora `unparsed_groups`, y el CLI avisa. La distinción que importa está en el código: un grupo cuya respuesta es una negativa **no** es un fallo de formato — que el paper calle es información; que el modelo no respete el formato es un error. Confundirlos haría el aviso inútil.
 
@@ -1004,12 +1004,123 @@ verdad, no los tests.
 
 ---
 
-## 10. Sprints 5 y 6 — lo que queda (alcance previsto)
+## 10. API HTTP (2026-09-09)
+
+`uvicorn src.api.main:app`, con documentación interactiva en `/docs` generada
+sola desde los modelos. Siete endpoints sobre `src/pipeline.py`, el mismo que
+usa la interfaz web: la lógica no vive en tres sitios.
+
+Probada de punta a punta contra el servidor real y la biblioteca de 51 papers:
+subida de PDF por HTTP, pregunta a uno y a varios, informe completo y tabla
+comparativa.
+
+### 10.1 Decisiones
+
+- **Un solo `POST /ask`**, no `/papers/{id}/ask` más otra ruta para varios. El
+  RAG ya acepta uno, varios o todos; partirlo habría creado dos caminos hacia la
+  misma lógica.
+- **`paper_ids: []` se rechaza con 422** en vez de significar "toda la
+  biblioteca". Una lista vacía casi siempre es un filtro del cliente que no
+  encontró nada, y buscar entonces en todo devolvería una respuesta plausible
+  sacada de papers que nadie pidió.
+- **`is_refusal` viaja como campo booleano.** Vista como prosa, una negativa
+  larga se parece mucho a una respuesta buena; quien consume la API no debería
+  tener que adivinarlo.
+- **El store se monta una vez en el `lifespan`; el cliente del LLM, por
+  petición.** El primero carga el modelo de embeddings y sería carísimo por
+  llamada; el segundo acumula el gasto de tokens, y compartirlo haría que cada
+  respuesta informara del consumo de todo el servidor.
+- **Los endpoints son `def`, no `async def`.** Dentro hay trabajo bloqueante
+  (embeddings, Chroma, HTTP a Groq): así Starlette los saca a un threadpool en
+  vez de bloquear el bucle de eventos.
+- **Códigos distintos para causas distintas**: 404 paper inexistente, 409 paper
+  sin analizar al comparar, 413 PDF demasiado grande, 422 entrada inválida, 502
+  fallo del proveedor del modelo, 503 sin API key. Un 502 invita a reintentar;
+  un 500 diría que la petición está mal.
+- **`/compare` no analiza solo** lo que falte: serían 3 llamadas por paper que
+  quien pide la comparación no ha autorizado. Devuelve 409 diciendo a qué
+  endpoint llamar.
+- **`top_k` acotado a 1-20 y el PDF a 30 MB.** Es la primera superficie del
+  proyecto donde el tamaño de la entrada y los parámetros que disparan gasto los
+  elige quien llama, no quien opera.
+
+### 10.2 Cuánto tarda un análisis, medido
+
+Escribí en el docstring "entre 30 y 60 segundos" a ojo. Medido contra la API
+real, sobre cuatro papers seguidos:
+
+| Paper | Tiempo |
+|---|---|
+| 1.º | 7,0 s |
+| 2.º | 14,8 s |
+| 3.º | 39,2 s |
+| 4.º | 44,4 s |
+
+**La horquilla no la marca el modelo, sino la cuota**: el tier gratuito limita a
+8.000 tokens por minuto, y tres análisis seguidos lo agotan; los siguientes
+esperan el reintento. Es un dato operativo que cambia el diagnóstico -- bajo
+carga, la cola es de cuota y no de cómputo, así que empeora con la concurrencia
+y no se arregla con más CPU. Corregido en el docstring con la medida real.
+
+Con eso, la decisión de responder de forma síncrona se sostiene: una cola de
+trabajos con sondeo añade estado, identificadores y limpieza para un problema
+que a esta escala no aprieta. Queda anotado por si el uso lo pide.
+
+### 10.3 Dos correcciones sobre la marcha
+
+- Escribí un helper `_single_or_list` justificándolo con que pasar `["x"]`
+  activaría el camino multi-paper. **Era falso**: `varios_papers` se calcula
+  sobre los fragmentos recuperados, no sobre el argumento. Verificado y
+  borrado; la lista se pasa tal cual.
+- Un test mío aceptaba `200 o 422`, que no es una aserción. Al mirarlo apareció
+  el fallo de verdad: `min_length=1` no rechaza `"   "`, así que una pregunta en
+  blanco llegaba a gastar una llamada de pago. Ahora se recorta antes de
+  validar, y el test afirma 422 y cero llamadas al modelo.
+
+### 10.4 Dos hallazgos al llevar la API al contenedor
+
+**Las comillas del `.env` no se leen igual en todas partes.** El fichero tenía
+`GROQ_API_KEY="gsk_..."` y `GROQ_MODEL="qwen/..."`, y resulta que:
+
+| Lector | ¿Quita las comillas? |
+|---|---|
+| `python-dotenv` (local) | sí |
+| `env_file` de `docker compose` | sí |
+| `docker run --env-file` | **no** |
+
+Por ese tercer camino, el contenedor recibía el modelo como `'"qwen/qwen3.6-27b"'`
+-- comillas incluidas -- y la clave igual. El síntoma no menciona las comillas por
+ningún lado: sale un fallo de autenticación o de conexión, y uno se va a mirar la
+red. El camino documentado (`docker compose`) nunca estuvo roto, pero la trampa
+estaba puesta para cualquiera que usara `docker run`. `_env()` quita ahora las
+comillas que envuelven el valor, con 5 tests: comillas simples, dobles, internas
+(que se respetan), sin cerrar (que se respetan) y `""` como vacío.
+
+**El build depende del Hub de Hugging Face, y eso pasó de comentario a incidente.**
+El propio Dockerfile decía que una imagen que solo funciona con internet no es
+reproducible... y fue el *build* quien lo sufrió: dos construcciones seguidas
+cayeron en la capa que descarga el modelo. Diagnosticado: el Hub sirve los
+ficheros pequeños (`config.json`) pero falla al traer los pesos por su backend de
+ficheros grandes (Xet, `us.aws.cdn.hf.co/xorbs/...`). Esa capa había funcionado
+el día anterior sin cambios. Se le pusieron 3 reintentos con pausa, que
+convierten un corte pasajero en un build más lento en vez de en un build roto.
+
+Con el rebuild bloqueado por eso, la API en contenedor se verificó montando el
+código sobre la imagen anterior: `/health` y `/papers` responden desde dentro,
+compartiendo el volumen de Docker con la interfaz. Queda pendiente reconstruir la
+imagen entera cuando el Hub acompañe.
+
+---
+
+## 11. Sprints 5 y 6 — lo que queda (alcance previsto)
 ### Sprint 5 — Guardrails, streaming y despliegue
 - Validación estricta de esquema de salida en cada agente (Pydantic).
 - Filtro de prompt injection (heurístico + clasificador) — relevante porque el contenido llega desde PDFs, una superficie de entrada no totalmente controlada.
-- Streaming de respuestas vía FastAPI + WebSocket.
-- `api.py`: endpoints `/ingest`, `/ask`, `/compare`, `/papers/status`.
+- ~~Streaming vía WebSocket~~ — **descartado**. Con `max_tokens=800` y
+  respuestas de unos 300 tokens, ahorra unos segundos de percepción a cambio de
+  complicar cliente y servidor. El cuello de botella medido es la cuota por
+  minuto, no la latencia de la primera palabra.
+- ~~`api.py`: endpoints~~ — hecho, ver sección 10.
 - ~~Dashboard~~ — hecho y adelantado, ver sección 6.
 - Docker Compose + GitHub Actions (lint + tests + evals en cada PR) + despliegue en Fly.io/Render (free tier).
 
@@ -1019,7 +1130,7 @@ verdad, no los tests.
 
 ---
 
-## 11. Patrones que se repiten en los 23 bugs
+## 12. Patrones que se repiten en los 23 bugs
 
 Los 19 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprint 1), **3.5** (los 7 del Sprint 2) y **4.7**, **4.10** y **4.12** (los 5 del Sprint 3). Lo que sigue es la lectura de conjunto, que solo aparece al tener las dos tandas juntas — es la parte con más valor de todo el historial de bugs:
 
@@ -1036,7 +1147,7 @@ Los 19 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprin
 
 ---
 
-## 12. Metodología de trabajo seguida hasta ahora
+## 13. Metodología de trabajo seguida hasta ahora
 
 Cada módulo se ha construido con el mismo ciclo: explicación del concepto → el usuario escribe una primera versión → revisión detallada (a veces verificando con código ejecutado, no solo a ojo) → corrección de bugs reales encontrados → tests escritos por el usuario → revisión de los tests. Esto explica por qué el Sprint 1, aunque más lento que generar el código de golpe, ha producido un repositorio con bugs reales ya depurados y entendidos, no solo "código que compila".
 

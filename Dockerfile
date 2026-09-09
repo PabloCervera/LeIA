@@ -15,7 +15,7 @@ WORKDIR /app
 
 # Las dependencias van antes que el código para que editar un .py no invalide
 # la capa de instalación, que es la que tarda minutos.
-COPY requirements.txt requirements-ui.txt ./
+COPY requirements.txt requirements-ui.txt requirements-api.txt ./
 
 # torch se instala aparte y desde el índice de CPU a propósito. En Linux, pip
 # resuelve torch a la build con CUDA -- unos 2,5 GB de librerías de GPU que este
@@ -23,13 +23,25 @@ COPY requirements.txt requirements-ui.txt ./
 # en la API de Groq. Instalarlo primero hace que sentence-transformers lo
 # encuentre ya satisfecho y no arrastre la variante pesada.
 RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
- && pip install --no-cache-dir -r requirements.txt -r requirements-ui.txt
+ && pip install --no-cache-dir -r requirements.txt -r requirements-ui.txt -r requirements-api.txt
 
 # El modelo de embeddings se hornea en la imagen. Si no, el primer arranque de
 # cada contenedor se va a descargar 130 MB de Hugging Face: lento, y sobre todo
 # dependiente de tener red y de que el Hub responda. Una imagen que solo
 # funciona con internet no es una imagen reproducible.
-RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('BAAI/bge-small-en-v1.5')"
+#
+# Con reintentos porque esa misma dependencia le tocó al build: el Hub sirvió
+# los ficheros pequeños y falló al traer los pesos por su backend de ficheros
+# grandes (Xet, `us.aws.cdn.hf.co/xorbs/...`), tumbando dos construcciones
+# seguidas de una capa que el día antes había funcionado. Tres intentos con
+# pausa convierten un corte pasajero en un build algo más lento en vez de en un
+# build roto.
+RUN for intento in 1 2 3; do \
+      python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('BAAI/bge-small-en-v1.5')" && break; \
+      echo "Descarga del modelo fallida (intento $intento de 3); reintentando en 15 s"; \
+      sleep 15; \
+    done; \
+    python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('BAAI/bge-small-en-v1.5')"
 
 COPY src/ ./src/
 COPY evals/ ./evals/
@@ -54,6 +66,7 @@ EXPOSE 8501
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD python -c "import urllib.request, src.pipeline; urllib.request.urlopen('http://localhost:8501/_stcore/health')"
 
-# Por defecto la interfaz web. El CLI se usa sobreescribiendo el comando:
+# Por defecto la interfaz web. La misma imagen sirve la API (ver el servicio
+# `api` del compose) y el CLI, sobreescribiendo el comando:
 #   docker compose run --rm leia python -m src.ingest_cli --list
 CMD ["streamlit", "run", "app.py", "--server.address=0.0.0.0", "--server.port=8501"]

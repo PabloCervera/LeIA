@@ -23,8 +23,18 @@ def _env(nombre: str, por_defecto: str = "") -> str:
     solo a la numérica: con CHROMA_DIR="" la ruta se resolvía a `Path(".")` y la
     base vectorial se habría escrito en el directorio de trabajo sin avisar, que
     es el mismo fallo pero silencioso.
+
+    También se quitan las comillas que envuelvan el valor, porque no todos los
+    lectores de `.env` las interpretan igual: `python-dotenv` y el `env_file` de
+    `docker compose` sí las quitan, pero `docker run --env-file` no. Con un
+    `.env` que escriba GROQ_API_KEY="gsk_...", ese camino entrega la clave con
+    las comillas dentro y la autenticación falla con un error que no menciona
+    las comillas por ningún lado. Comprobado con los dos comandos.
     """
-    return (os.environ.get(nombre) or "").strip() or por_defecto
+    valor = (os.environ.get(nombre) or "").strip()
+    if len(valor) >= 2 and valor[0] == valor[-1] and valor[0] in ("'", '"'):
+        valor = valor[1:-1].strip()
+    return valor or por_defecto
 
 
 GROQ_API_KEY = _env("GROQ_API_KEY") or None

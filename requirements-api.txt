@@ -1,0 +1,7 @@
+# Opcional: solo para la API HTTP (uvicorn src.api.main:app).
+# El núcleo del RAG no la necesita, igual que requirements-ui.txt.
+#
+# Es una lista corta a propósito: starlette, uvicorn, python-multipart y httpx
+# ya vienen arrastrados por streamlit y por groq, así que añadir la API sobre un
+# entorno que ya tenga la interfaz cuesta un paquete.
+fastapi==0.122.0

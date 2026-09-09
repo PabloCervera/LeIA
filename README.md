@@ -2,7 +2,7 @@
 
 > Un **LE**ctor con **IA**: asistente para revisión de literatura científica, con RAG citado a nivel de página. Segundo proyecto de portfolio, complementario a VigIA.
 
-**Estado actual: Sprints 1 a 4 completos, con interfaz web.** Pipeline de RAG funcionando de extremo a extremo — ingesta de un PDF, chunking, embeddings, indexado en una base vectorial y preguntas en lenguaje natural con respuesta basada únicamente en el contenido del paper, citando la página de cada fuente usada. Sobre ese pipeline, el Sprint 2 añade tres agentes orquestados con LangGraph (Extractor, Rigor y Resumen) detrás de `--analyze`: extraen los datos del paper campo a campo, los evalúan contra un subconjunto del *ML Reproducibility Checklist* y producen un informe con las páginas citadas. El Sprint 3 añade la infraestructura de evaluación: un dataset dorado anotado a mano, un runner que puntúa el sistema contra él, una evaluación de solo recuperación que no gasta LLM, y QASPER convertido para medir con cientos de papers en vez de uno. Y añade el **Agente Verificador**, que contrasta cada dato del informe contra la página que dice citar antes de enseñarlo. El Comparador y la observabilidad llegan después — ver [Roadmap](#roadmap).
+**Estado actual: Sprints 1 a 4 completos y el 5 a falta del despliegue.** Se usa por terminal, por interfaz web (Streamlit), por API HTTP (FastAPI) y en Docker. Pipeline de RAG funcionando de extremo a extremo — ingesta de un PDF, chunking, embeddings, indexado en una base vectorial y preguntas en lenguaje natural con respuesta basada únicamente en el contenido del paper, citando la página de cada fuente usada. Sobre ese pipeline, el Sprint 2 añade tres agentes orquestados con LangGraph (Extractor, Rigor y Resumen) detrás de `--analyze`: extraen los datos del paper campo a campo, los evalúan contra un subconjunto del *ML Reproducibility Checklist* y producen un informe con las páginas citadas. El Sprint 3 añade la infraestructura de evaluación: un dataset dorado anotado a mano, un runner que puntúa el sistema contra él, una evaluación de solo recuperación que no gasta LLM, y QASPER convertido para medir con cientos de papers en vez de uno. Y añade el **Agente Verificador**, que contrasta cada dato del informe contra la página que dice citar antes de enseñarlo. El Comparador y la observabilidad llegan después — ver [Roadmap](#roadmap).
 
 ---
 
@@ -70,6 +70,8 @@ leia/
 │   │   └── orchestrator.py   # build_graph() / run() con LangGraph
 │   ├── analysis_store.py      # Guarda las extracciones para no reextraer al comparar
 │   ├── pipeline.py            # Las operaciones sin presentación, para la interfaz
+│   ├── api/main.py            # API HTTP (uvicorn src.api.main:app)
+│   ├── api/models.py          # Contrato público: entradas y salidas de la API
 │   ├── agents/schemas.py      # Esquema Pydantic que valida lo que extrae el LLM
 │   ├── security/injection.py  # Detecta papers que intentan dar órdenes al modelo
 │   ├── config.py              # GROQ_API_KEY, GROQ_MODEL, etc. — única fuente de verdad
@@ -92,6 +94,7 @@ leia/
 ├── requirements.txt             # Núcleo: lo que necesita el RAG
 ├── requirements-evals.txt       # Opcional: solo para las evaluaciones
 ├── requirements-ui.txt          # Opcional: solo para la interfaz web
+├── requirements-api.txt         # Opcional: solo para la API HTTP
 ├── pytest.ini
 ├── ESTADO_PROYECTO_LEIA.md      # Estado por sprint, decisiones de diseño y bugs reales
 └── README.md
@@ -127,8 +130,11 @@ justo donde apuntan.
 docker compose up
 ```
 
-La interfaz queda en http://localhost:8501. El modelo de embeddings ya viene
-dentro de la imagen, así que el primer arranque no descarga nada.
+La interfaz queda en http://localhost:8501 y la API en http://localhost:8000
+(su documentación, en `/docs`). Los dos servicios comparten la misma biblioteca:
+un paper subido por la API se consulta desde la interfaz y al revés. El modelo de
+embeddings ya viene dentro de la imagen, así que el primer arranque no descarga
+nada.
 
 El CLI usa la misma imagen, sin levantar el servicio web:
 
@@ -165,6 +171,36 @@ streamlit run app.py
 Cuatro pestañas: subir papers, preguntar a uno o a todos, ver el informe de
 reproducibilidad y comparar varios. Nada se consulta al modelo hasta que pulsas
 un botón.
+
+### API HTTP
+
+```bash
+pip install -r requirements-api.txt
+uvicorn src.api.main:app --reload
+```
+
+Documentación interactiva en http://localhost:8000/docs. Siete endpoints:
+
+| | | |
+|---|---|---|
+| `GET` | `/health` | Estado, papers indexados y si hay API key |
+| `GET` | `/papers` | La biblioteca |
+| `POST` | `/papers` | Subir un PDF |
+| `GET` | `/papers/{id}` | Ficha: fragmentos, si está analizado, avisos |
+| `POST` | `/ask` | Preguntar a uno, a varios o a todos |
+| `POST` | `/papers/{id}/analyze` | Informe de reproducibilidad |
+| `POST` | `/compare` | Tabla comparativa (no consume LLM) |
+
+```bash
+curl -X POST localhost:8000/papers -F "file=@paper.pdf" -F "paper_id=mi-paper"
+
+curl -X POST localhost:8000/ask -H "Content-Type: application/json" \
+     -d '{"question":"¿Qué dataset usa?","paper_ids":["mi-paper"]}'
+```
+
+Cada respuesta trae sus fuentes con página y lo que costó en tokens. `/ask`
+devuelve además `is_refusal`, para distinguir "el paper no lo dice" de una
+respuesta con contenido sin tener que interpretar la prosa.
 
 ### Terminal
 
@@ -262,7 +298,7 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 | 2 | Agentes Extractor, Rigor y Resumen con LangGraph | Completo |
 | 3 | Agente Verificador, evals con QASPER + Ragas, CI | Completo |
 | 4 | Multi-paper y comparación de reproducibilidad | Completo (Langfuse aplazado) |
-| 5 | Guardrails (Pydantic, prompt injection), FastAPI, Docker, despliegue | Falta FastAPI y despliegue |
+| 5 | Guardrails (Pydantic, prompt injection), FastAPI, Docker, despliegue | Falta el despliegue |
 | 6 | Fine-tuning con LoRA (opcional) | No iniciado |
 
 El alcance detallado de cada sprint, las decisiones de diseño y los bugs reales encontrados están en [`ESTADO_PROYECTO_LEIA.md`](ESTADO_PROYECTO_LEIA.md).
