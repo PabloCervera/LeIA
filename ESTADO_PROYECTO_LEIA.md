@@ -485,7 +485,7 @@ Es lo que el Verificador encontró: `metrics` citaba la página 6 y diez de sus 
 
 ### 4.10 Bugs nuevos (16 y 17)
 
-**16. La normalización numérica corrompía las cifras de las tablas.** Descrito en 4.8. Patrón: una heurística razonable sobre el papel (quitar separadores de millar) que se rompe con el formato real de un PDF. Es la tercera vez en el proyecto que pasa lo mismo — ver patrón 3 de la sección 12.
+**16. La normalización numérica corrompía las cifras de las tablas.** Descrito en 4.8. Patrón: una heurística razonable sobre el papel (quitar separadores de millar) que se rompe con el formato real de un PDF. Es la tercera vez en el proyecto que pasa lo mismo — ver patrón 3 de la sección 13.
 
 **17. El adaptador del juez ignoraba `n`.** `response_relevancy` pide varias generaciones y promedia; devolver una sola no da error, solo deja la métrica apoyada en una muestra. Ragas lo avisaba por consola (`LLM returned 1 generations instead of requested 3`) y el aviso pasaba desapercibido entre el ruido. **Fix**: honrar `n`, a costa de n llamadas.
 
@@ -606,7 +606,7 @@ Idéntico. Agrupar pierde una página en `dataset` y gana una en `methodology`: 
 
 Los dos salieron de la propia agrupación, y los dos se midieron antes de tocar nada.
 
-**1. El fallo de formato ya no se disfraza de paper vacío.** La agrupación introdujo un riesgo nuevo: si el modelo deja de poner las etiquetas, el troceo devuelve vacío y el informe sale entero en "no especificado" — igual que un paper que no reporta nada. Es el patrón 2 de la sección 12 otra vez, y esta vez lo habría metido yo.
+**1. El fallo de formato ya no se disfraza de paper vacío.** La agrupación introdujo un riesgo nuevo: si el modelo deja de poner las etiquetas, el troceo devuelve vacío y el informe sale entero en "no especificado" — igual que un paper que no reporta nada. Es el patrón 2 de la sección 13 otra vez, y esta vez lo habría metido yo.
 
 `ExtractionResult` lleva ahora `unparsed_groups`, y el CLI avisa. La distinción que importa está en el código: un grupo cuya respuesta es una negativa **no** es un fallo de formato — que el paper calle es información; que el modelo no respete el formato es un error. Confundirlos haría el aviso inútil.
 
@@ -1112,7 +1112,77 @@ imagen entera cuando el Hub acompañe.
 
 ---
 
-## 11. Sprints 5 y 6 — lo que queda (alcance previsto)
+## 11. CI ampliado (2026-09-14)
+
+### 11.1 El punto de partida: un verde que no probaba la API
+
+El CI solo instalaba `requirements.txt`. Los tests de la API y de la interfaz se
+saltan solos cuando falta FastAPI o Streamlit, así que **en CI no corría ninguno
+de los dos ficheros**: el verde no decía nada de la API ni de la interfaz.
+
+Al preparar el cambio aparecieron dos fallos en los propios tests, los dos del
+mismo tipo -- tests que pasan por la razón equivocada:
+
+**La guarda de `test_api.py` mentía.** El `try` que comprobaba si FastAPI estaba
+instalado envolvía también `from src.api.main import ...`, así que cualquier
+ImportError de la propia aplicación saltaba el fichero entero con el motivo
+"FastAPI no está instalado". Demostrado rompiendo un módulo interno
+(`src.api.models`): todos los tests salían `SKIPPED` con ese motivo falso, y en
+verde. Su comentario prometía justo lo contrario. Ahora solo se salta ante un
+`ModuleNotFoundError` de `fastapi`; la aplicación se importa fuera del `try`, y
+el mismo módulo roto da error de colección.
+
+**`test_app.py` dependía de la biblioteca de quien lo ejecutara.** Corría contra
+el `data/chroma` real: en local, con 51 papers, pasaba; en un checkout limpio,
+dos de los cinco tests fallaban porque sin papers la aplicación no pinta
+selectores ni botones. Se probó con y sin API key y el resultado era idéntico:
+la causa era la biblioteca vacía, no la clave. Ahora el test monta su propia
+biblioteca mínima con `FakeEmbedder` (listar papers no calcula embeddings, así
+que el modelo real ni se carga), usa una clave falsa y sustituye `chat` por un
+registro. Y comprueba la promesa real -- cero llamadas al modelo al cargar -- en
+vez de usar la existencia de botones como indicador.
+
+### 11.2 Qué hace ahora
+
+**Job `test`**: torch desde el índice de CPU (mismo motivo que en el Dockerfile),
+núcleo + interfaz + API, un paso que rompe si faltan las dependencias opcionales
+(si no, sus tests volverían a saltarse en silencio), y la suite con
+`HF_HUB_OFFLINE=1` y `-rs`. Lo primero convierte "la suite es offline" en algo
+que se cumple o rompe; lo segundo lista lo que no se probó.
+
+**Job `docker`**, solo si pasa el anterior: construye la imagen con caché de
+capas, levanta interfaz y API con `docker compose up --wait` (que espera a los
+healthchecks) y hace una prueba de humo. Corre con `GROQ_MODEL` y
+`GROQ_MAX_TOKENS` **definidas pero vacías**, que es exactamente lo que tumbó el
+arranque el día que se contenerizó: ese bug ya no puede volver sin que el CI lo
+vea. Si algo falla, vuelca los logs de los contenedores.
+
+### 11.3 Qué está verificado y qué no
+
+Verificado en local, reproduciendo las condiciones del CI:
+
+- Suite completa sin red a Hugging Face, sin API key y con los directorios de
+  datos vacíos: **386 en verde, cero descargas**.
+- Job de Docker simulado en un directorio sin `.env` y con volumen nuevo: los dos
+  servicios `healthy`, `/health` con `llm_configured: false`, y `GROQ_MAX_TOKENS`
+  llegando como `''` al contenedor y resolviéndose a 800.
+
+**No verificado: el workflow no se ha ejecutado en GitHub Actions** -- aquí no hay
+`gh` ni `act`. La primera ejecución real será con el push. Riesgo conocido: la
+capa del modelo descarga de Hugging Face, que ya falló un día por su backend de
+ficheros grandes; el Dockerfile la reintenta tres veces.
+
+**Fuera, a propósito**:
+
+- *Lint*: no hay ningún linter configurado, e introducirlo traería una ronda de
+  cambios de estilo sobre todo el código, sin relación con esto.
+- *Evals en cada PR*: las que usan LLM gastan cuota. La de solo recuperación sería
+  posible (`prueba.pdf` está versionado y su dataset dorado también), pero metería
+  la descarga del modelo real en el job de tests, que ahora es offline.
+
+---
+
+## 12. Sprints 5 y 6 — lo que queda (alcance previsto)
 ### Sprint 5 — Guardrails, streaming y despliegue
 - Validación estricta de esquema de salida en cada agente (Pydantic).
 - Filtro de prompt injection (heurístico + clasificador) — relevante porque el contenido llega desde PDFs, una superficie de entrada no totalmente controlada.
@@ -1122,7 +1192,9 @@ imagen entera cuando el Hub acompañe.
   minuto, no la latencia de la primera palabra.
 - ~~`api.py`: endpoints~~ — hecho, ver sección 10.
 - ~~Dashboard~~ — hecho y adelantado, ver sección 6.
-- Docker Compose + GitHub Actions (lint + tests + evals en cada PR) + despliegue en Fly.io/Render (free tier).
+- ~~Docker Compose + GitHub Actions~~ — hechos, ver secciones 9 y 11 (sin lint
+  ni evals en cada PR: ver 11.3).
+- Despliegue en Fly.io/Render (free tier).
 
 ### Sprint 6 (opcional) — Fine-tuning
 - LoRA sobre un modelo pequeño (Qwen2.5-1.5B o Llama-3.2-1B) en Google Colab gratuito, para un clasificador de rigor/reproducibilidad.
@@ -1130,7 +1202,7 @@ imagen entera cuando el Hub acompañe.
 
 ---
 
-## 12. Patrones que se repiten en los 23 bugs
+## 13. Patrones que se repiten en los 25 bugs
 
 Los 19 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprint 1), **3.5** (los 7 del Sprint 2) y **4.7**, **4.10** y **4.12** (los 5 del Sprint 3). Lo que sigue es la lectura de conjunto, que solo aparece al tener las dos tandas juntas — es la parte con más valor de todo el historial de bugs:
 
@@ -1147,7 +1219,7 @@ Los 19 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprin
 
 ---
 
-## 13. Metodología de trabajo seguida hasta ahora
+## 14. Metodología de trabajo seguida hasta ahora
 
 Cada módulo se ha construido con el mismo ciclo: explicación del concepto → el usuario escribe una primera versión → revisión detallada (a veces verificando con código ejecutado, no solo a ojo) → corrección de bugs reales encontrados → tests escritos por el usuario → revisión de los tests. Esto explica por qué el Sprint 1, aunque más lento que generar el código de golpe, ha producido un repositorio con bugs reales ya depurados y entendidos, no solo "código que compila".
 

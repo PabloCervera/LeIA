@@ -1,7 +1,8 @@
 name: tests
 
-# La suite entera es offline por diseño (FakeEmbedder, FakeLLM, dobles de Groq,
-# Chroma en memoria), así que corre en CI sin API keys ni secretos.
+# Dos trabajos: la suite completa y la imagen de Docker levantada de verdad.
+# Ninguno necesita API keys ni secretos: los tests son offline por diseño y los
+# contenedores arrancan sin clave (la API lo dice en /health).
 on:
   push:
     branches: [main]
@@ -17,14 +18,82 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          # Por defecto la caché solo mira ficheros llamados exactamente
+          # requirements.txt: sin esto, cambiar requirements-api.txt no la
+          # invalidaría.
+          cache-dependency-path: requirements*.txt
 
-      - name: Instalar dependencias del núcleo
-        # Solo requirements.txt, no requirements-evals.txt: ragas arrastra 28
-        # paquetes que ningún test necesita. Los tests que la usan se saltan
-        # solos con pytest.importorskip.
-        run: pip install -r requirements.txt
+      - name: Instalar torch para CPU
+        # En Linux, pip resuelve torch a la build con CUDA: varios GB de
+        # librerías de GPU que aquí nadie usa. Mismo motivo que en el Dockerfile.
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Instalar dependencias (núcleo, interfaz y API)
+        # La interfaz y la API entran a propósito. Antes solo se instalaba el
+        # núcleo, y test_app.py y test_api.py se saltaban solos: el CI salía en
+        # verde sin haber probado la interfaz ni ninguno de los tests de la API.
+        # Ragas sigue fuera: arrastra 28 paquetes y sus tests se saltan solos.
+        run: pip install -r requirements.txt -r requirements-ui.txt -r requirements-api.txt
+
+      - name: Comprobar que las dependencias opcionales están
+        # Si un cambio en este fichero dejara de instalarlas, sus tests se
+        # saltarían en silencio y el verde volvería a no decir nada. Mejor
+        # romper aquí, con un mensaje que diga por qué.
+        run: python -c "import fastapi, streamlit"
 
       - name: Ejecutar la suite
-        # Sin variables de entorno: si algún test necesitara una API key real,
-        # fallaría aquí, y esa es justamente la señal que se quiere.
-        run: pytest
+        # HF_HUB_OFFLINE convierte "la suite es offline" en algo que se cumple
+        # o rompe: si un test intentara descargar el modelo de embeddings,
+        # fallaría aquí en vez de depender en silencio de la red.
+        # -rs lista los tests saltados, para que se vea qué no se probó.
+        env:
+          HF_HUB_OFFLINE: "1"
+        run: pytest -rs
+
+  docker:
+    # Solo si la suite pasa: construir la imagen cuesta minutos, y no aporta
+    # nada sobre código que ya se sabe roto.
+    needs: test
+    runs-on: ubuntu-latest
+    # Definidas pero vacías, a propósito: es exactamente lo que tumbó el
+    # arranque el día que se contenerizó (int("") al importar config.py). Así
+    # ese bug no puede volver sin que el CI lo vea.
+    env:
+      GROQ_MODEL: ""
+      GROQ_MAX_TOKENS: ""
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Construir la imagen
+        # La capa del modelo descarga de Hugging Face y ya ha fallado por su
+        # backend de ficheros grandes; el Dockerfile la reintenta tres veces.
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: leia:latest
+          # Caché de capas entre ejecuciones: la de dependencias tarda minutos
+          # y solo cambia cuando cambian los requirements.
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Levantar la interfaz y la API
+        # --wait espera a los healthchecks, que no miran solo el puerto: el de
+        # la interfaz importa src.pipeline y el de la API llama a /health.
+        run: docker compose up -d --no-build --wait --wait-timeout 300
+
+      - name: Prueba de humo
+        run: |
+          curl -fsS http://localhost:8000/health
+          curl -fsS http://localhost:8501/_stcore/health
+          docker compose exec -T api python -c "from src.config import GROQ_MAX_TOKENS; assert GROQ_MAX_TOKENS == 800, GROQ_MAX_TOKENS"
+
+      - name: Logs de los contenedores
+        if: failure()
+        run: docker compose logs
+
+      - name: Parar
+        if: always()
+        run: docker compose down -v

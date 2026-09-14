@@ -7,21 +7,27 @@ import re
 
 import pytest
 
+from src.llm.groq_client import GroqAPIError, Usage
 from src.vectorstore.chroma_store import ChromaStore
 
-# Señal de producción, no `importorskip`: si FastAPI está pero la aplicación no
-# importa, eso es un fallo que hay que ver, no un test que saltarse.
+# Solo se salta si falta FastAPI, y nada más. La versión anterior metía también
+# `from src.api.main import ...` dentro del `try`, así que cualquier ImportError
+# de la propia aplicación saltaba el fichero entero con el motivo "FastAPI no
+# está instalado" -- falso, y en verde. Comprobado rompiendo un módulo interno:
+# los 34 tests salían SKIPPED. En CI habría sido un verde que no probaba nada.
 try:
     from fastapi.testclient import TestClient
+except ModuleNotFoundError as error:  # pragma: no cover - depende del entorno
+    if error.name != "fastapi":
+        raise
+    TestClient = None
 
+pytestmark = pytest.mark.skipif(TestClient is None, reason="FastAPI no está instalado")
+
+if TestClient is not None:
+    # Fuera del try a propósito: si FastAPI está y la aplicación no importa, es
+    # un fallo que tiene que verse, no un test que saltarse.
     from src.api.main import app, get_llm, get_store
-    from src.llm.groq_client import GroqAPIError, Usage
-
-    HAY_API = True
-except ImportError:  # pragma: no cover - depende del entorno
-    HAY_API = False
-
-pytestmark = pytest.mark.skipif(not HAY_API, reason="FastAPI no está instalado")
 
 
 class FakeEmbedder:

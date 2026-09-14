@@ -86,7 +86,7 @@ leia/
 │   ├── cli.py / qasper_cli.py
 │   ├── golden/               # Casos anotados + los generados desde QASPER
 │   └── results/              # Informes de cada ejecución, para comparar
-├── .github/workflows/           # CI: la suite en cada push y PR
+├── .github/workflows/           # CI: suite completa + imagen Docker levantada, en cada push y PR
 ├── test/                        # pytest — todos offline (FakeEmbedder, FakeLLM, FakeStore)
 ├── app.py                       # Interfaz web (streamlit run app.py)
 ├── Dockerfile                   # Imagen con el modelo de embeddings dentro
