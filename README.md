@@ -171,11 +171,11 @@ Los papers ingestados viven en un volumen y sobreviven a `docker compose down`.
 
 ### En una URL pública
 
-Para que alguien lo pruebe sin instalar nada, [`DESPLIEGUE.md`](DESPLIEGUE.md)
-explica cómo subir la interfaz a Fly.io, protegida con contraseña. Allí también
-está el porqué de la plataforma: se midió que la app ocupa ~550 MB con el modelo
-cargado, lo que descarta los tiers de 512 MB, y los Docker Spaces de Hugging Face
-ya no son gratuitos.
+No hay despliegue alojado: se descartó por coste. La app ocupa ~550 MB con el
+modelo cargado (pico de ~880 MB ingestando un PDF), lo que descarta los tiers
+gratuitos de 512 MB, y los Docker Spaces de Hugging Face y Fly.io son de pago.
+Si la expones por tu cuenta (por ejemplo con un túnel desde tu equipo), define
+`LEIA_ACCESS_PASSWORD`: sin ella, cualquiera con la URL gasta tu cuota de Groq.
 
 ### En local
 
@@ -354,7 +354,7 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 | 2 | Agentes Extractor, Rigor y Resumen con LangGraph | Completo |
 | 3 | Agente Verificador, evals con QASPER + Ragas, CI | Completo |
 | 4 | Multi-paper y comparación de reproducibilidad | Completo (Langfuse aplazado) |
-| 5 | Guardrails (Pydantic, prompt injection), FastAPI, Docker, despliegue | Despliegue preparado y verificado en local ([`DESPLIEGUE.md`](DESPLIEGUE.md)); falta ejecutarlo en Fly.io |
+| 5 | Guardrails (Pydantic, prompt injection), FastAPI, Docker, despliegue | Despliegue alojado descartado por coste (ver sección 15 de `ESTADO`) |
 | 6 | Fine-tuning con LoRA (opcional) | No iniciado |
 
 El alcance detallado de cada sprint, las decisiones de diseño y los bugs reales encontrados están en [`ESTADO_PROYECTO_LEIA.md`](ESTADO_PROYECTO_LEIA.md).

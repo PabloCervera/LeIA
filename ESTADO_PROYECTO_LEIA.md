@@ -22,7 +22,7 @@ Cerrado en la última sesión: los dos supuestos sobre LangGraph confirmados con
 
 **Interfaz web funcionando** (`streamlit run app.py`), adelantada del Sprint 5 porque la prioridad acordada era el uso. Ver sección 6.
 
-**Sprint 5 — hecho a falta del despliegue**: salida estructurada validada con Pydantic (sección 7), filtro de prompt injection (sección 8), Docker y Compose (sección 9) y API HTTP con siete endpoints (sección 10). El streaming por WebSocket se descartó con motivo. El despliegue en Fly.io está **preparado y verificado en local, pero no ejecutado** (requiere cuenta y tarjeta del dueño): ver sección 15 y `DESPLIEGUE.md`.
+**Sprint 5 — hecho a falta del despliegue**: salida estructurada validada con Pydantic (sección 7), filtro de prompt injection (sección 8), Docker y Compose (sección 9) y API HTTP con siete endpoints (sección 10). El streaming por WebSocket se descartó con motivo. El despliegue en Fly.io está **descartado por coste**: no hay plataforma gratuita donde quepa (ver sección 15).
 
 **Sprint 6 — no iniciado**: fine-tuning con LoRA, opcional.
 
@@ -1369,10 +1369,11 @@ el proyecto después de un parón.
 
 ## 15. Preparación del despliegue (2026-11-14)
 
-Lo único que quedaba del Sprint 5. **Preparado y verificado en local bajo las
-condiciones de Fly.io; no desplegado**, porque crear la cuenta, meter la tarjeta
-y guardar las claves son decisiones del dueño. Los pasos están en
-[`DESPLIEGUE.md`](DESPLIEGUE.md).
+Lo único que quedaba del Sprint 5. Se preparó y verificó en local bajo las
+condiciones de Fly.io, y **se descartó por coste**: no hay plataforma gratuita
+donde la app quepa. Se eliminaron `fly.toml` y `DESPLIEGUE.md` (recuperables del
+historial de git); lo que sigue es el registro de lo medido y de los bugs, que
+siguen siendo válidos para quien exponga la app por otro medio.
 
 ### 15.1 Dónde cabe: se midió antes de elegir
 
