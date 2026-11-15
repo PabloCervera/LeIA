@@ -260,3 +260,103 @@ def test_with_a_single_paper_the_prompt_stays_exactly_as_before() -> None:
 
     assert llm.chat_calls[0][0]["content"] == SYSTEM_PROMPT
     assert "página 1]" in llm.chat_calls[0][1]["content"]
+
+
+# --- contexto adicional ---------------------------------------------------------
+
+
+def test_extra_chunks_reach_the_prompt_and_the_sources() -> None:
+    """El Extractor los usa para pasar el fragmento con el enlace al código,
+    que el recuperador semántico no trae. Cuentan como fuentes igual que el
+    resto: la cita sigue saliendo de un fragmento real."""
+    store = FakeStore(make_retrieved([("texto recuperado", 6)]))
+    extra = make_retrieved([("Code: github.com/a/b", 1)])
+    llm = FakeLLM()
+
+    answer = answer_question("¿hay código?", "paper-a", store, llm, extra_chunks=extra)
+
+    assert "github.com/a/b" in llm.chat_calls[0][-1]["content"]
+    assert [s.page for s in answer.sources] == [6, 1]
+
+
+def test_an_extra_chunk_already_retrieved_is_not_duplicated() -> None:
+    recuperados = make_retrieved([("mismo texto", 3)])
+    store = FakeStore(recuperados)
+    llm = FakeLLM()
+
+    answer = answer_question("q", "paper-a", store, llm, extra_chunks=list(recuperados))
+
+    assert len(answer.sources) == 1
+    assert llm.chat_calls[0][-1]["content"].count("mismo texto") == 1
+
+
+def test_without_extra_chunks_nothing_changes() -> None:
+    """Es un parámetro opcional: el comportamiento de siempre queda intacto,
+    que importa porque hay una línea base medida encima."""
+    store = FakeStore(make_retrieved([("a", 1), ("b", 2)]))
+    llm = FakeLLM()
+
+    con = answer_question("q", "paper-a", store, llm, extra_chunks=None)
+    sin = answer_question("q", "paper-a", FakeStore(make_retrieved([("a", 1), ("b", 2)])), FakeLLM())
+
+    assert [s.page for s in con.sources] == [s.page for s in sin.sources] == [1, 2]
+
+
+def test_extra_chunks_are_enough_to_answer_when_the_search_finds_nothing() -> None:
+    """Si el recuperador no trae nada pero hay un fragmento con el enlace, hay
+    contexto: no debe contestarse 'no tengo contexto' sin leerlo."""
+    llm = FakeLLM("sí, hay código")
+
+    answer = answer_question("q", "paper-a", FakeStore([]), llm, extra_chunks=make_retrieved([("github.com/a/b", 1)]))
+
+    assert answer.answer == "sí, hay código"
+    assert len(llm.chat_calls) == 1
+
+
+# --- marcadores de negativa ---------------------------------------------------------
+
+
+def test_no_se_indica_is_recognised_as_a_refusal() -> None:
+    """Visto en el dataset dorado: el modelo contestó 'No se indica en el texto
+    proporcionado si el código está disponible...' y, sin este marcador, la
+    negativa correcta se contó como una alucinación."""
+    assert is_refusal("No se indica en el texto proporcionado si el código del artículo está disponible.")
+
+
+import pytest
+
+
+@pytest.mark.parametrize(
+    "negativa",
+    [
+        "I don't have enough information in the context to answer.",
+        "I don’t have enough information in the provided context.",
+        "I do not have enough information to determine this.",
+        "There is not enough information in the context about the dataset.",
+        "The context does not mention a code repository.",
+    ],
+)
+def test_english_refusals_are_recognised(negativa) -> None:
+    """El prompt no fija el idioma de la respuesta -- fijarlo en español empeoró
+    lo medido (ver el comentario en qa.py) -- así que una pregunta en inglés
+    puede recibir una negativa en inglés. Sin estos marcadores, la API
+    devolvería `is_refusal: false` sobre ella."""
+    assert is_refusal(negativa)
+
+
+def test_an_english_answer_with_content_is_not_a_refusal() -> None:
+    assert not is_refusal("The paper evaluates on the C3VD dataset and reports MAE and RMSE.")
+
+
+def test_a_refusal_phrase_late_in_a_real_answer_is_not_a_refusal() -> None:
+    """Solo se mira el arranque (120 caracteres): una respuesta buena puede
+    aclarar más adelante que algo no se indica, y esa respuesta hay que
+    conservarla. Mismo criterio que el de `no se menciona`, que ya existía."""
+    respuesta = (
+        "El paper evalúa sobre el conjunto C3VD y sobre un conjunto sintético propio, "
+        "y reporta MAE, MedAE y RMSE en ambos. Sobre el sintético, no se indica el "
+        "número de imágenes."
+    )
+
+    assert respuesta.lower().index("no se indica") > 120  # la mención queda fuera de la ventana
+    assert not is_refusal(respuesta)

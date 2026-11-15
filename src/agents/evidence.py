@@ -20,6 +20,64 @@ _SIGLA = re.compile(r"\b[A-Z][A-Za-z]*\d*[A-Z0-9][A-Za-z0-9-]*\b")
 # paper de este dominio.
 _RUIDO = frozenset({"NVIDIA", "GPU", "CPU", "RAM"})
 
+# Plural de una sigla: todo mayúsculas/dígitos y una `s` minúscula al final
+# ("GPUs", "CNNs", "MAEs"). Se distingue de una palabra con mayúscula inicial
+# ("Adams", "Dubois") porque esas llevan minúsculas en medio.
+_SIGLA_PLURAL = re.compile(r"^[A-Z0-9][A-Z0-9-]*[A-Z0-9]s$")
+
+
+def _singular(token: str) -> str:
+    """Quita la `s` del plural de una sigla; deja cualquier otro token igual.
+
+    El modelo pluraliza ("2 RTX 3090 GPUs") donde el paper escribe la sigla en
+    singular ("2 GPU-days"). Sin esto, `GPUs` se comprobaba tal cual, no estaba
+    en el texto y el informe acusaba de inventado un dato correcto -- y lo
+    peor de un falso positivo es que acostumbra a ignorar el aviso, que es
+    justo lo que tiene que leerse cuando es verdadero. Pasaba además con el
+    filtro de `_RUIDO`, que solo conocía "GPU": "GPUs" se colaba por él.
+    Visto de verdad en LightGlue.
+
+    Comprobar el singular no relaja nada que importe: si el paper dice "CNNs"
+    contiene "CNN", así que la comparación por subcadena sigue acertando, y una
+    sigla que no está en el paper en ninguna de las dos formas se sigue marcando.
+    """
+    return token[:-1] if _SIGLA_PLURAL.match(token) else token
+
+
+# Enlace a un repositorio de código. Es un dato LITERAL: o el texto lo contiene o
+# no, y para eso la búsqueda por significado es peor que una expresión regular.
+# Un enlace a github.com mide casi nada en el espacio de embeddings frente al
+# párrafo denso que lo rodea, y el recuperador no lo trae -- ni con top_k=20.
+_ENLACE_REPOSITORIO = re.compile(
+    r"(?:https?://)?(?:www\.)?"
+    r"(?:github\.com|gitlab\.com|bitbucket\.org|huggingface\.co|[\w-]+\.github\.io)"
+    r"/[\w./~-]+",
+    re.IGNORECASE,
+)
+
+
+def repo_link_chunks(chunks, limit: int = 3) -> list:
+    """Fragmentos que contienen un enlace a un repositorio, por orden de página.
+
+    Sirve para que la pregunta sobre disponibilidad del código vea el enlace
+    aunque el recuperador semántico no lo traiga. Medido sobre 10 papers: con
+    la pregunta agrupada de cuatro campos la recuperación encontraba la
+    página del enlace en 3 de 7 casos; con una pregunta solo de código y
+    `top_k=8`, en 6 de 7; y este barrido léxico los encuentra todos. Los enlaces
+    que salieron (6 en 10 papers, revisados a mano) eran siempre el código
+    propio del paper, y los cuatro papers sin enlace no daban ninguno.
+
+    Quien llame debe pasar solo el cuerpo: en la bibliografía hay enlaces a
+    código ajeno, que no responden a "¿el paper publica su código?".
+
+    `limit` acota el coste: cada fragmento extra son tokens de entrada, y el
+    enlace propio casi siempre está en las primeras páginas, así que ordenar
+    por página y cortar se queda con el relevante.
+    """
+    con_enlace = [c for c in chunks if _ENLACE_REPOSITORIO.search(c.text)]
+    con_enlace.sort(key=lambda c: c.page)
+    return con_enlace[:limit]
+
 
 def extract_checkable(texto: str) -> tuple[str, ...]:
     """Cifras y siglas de una afirmación, que es lo único comprobable sin LLM.
@@ -30,7 +88,7 @@ def extract_checkable(texto: str) -> tuple[str, ...]:
     """
     tokens: list[str] = []
     for encontrado in _NUMERO.findall(texto) + _SIGLA.findall(texto):
-        limpio = encontrado.strip(".,;:")
+        limpio = _singular(encontrado.strip(".,;:"))
         if len(limpio) < MIN_TOKEN_LENGTH or limpio.upper() in _RUIDO:
             continue
         if limpio not in tokens:

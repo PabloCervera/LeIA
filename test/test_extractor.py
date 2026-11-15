@@ -467,3 +467,61 @@ def test_other_ways_of_writing_an_absence_are_caught_too() -> None:
     """Las variantes habituales de "aquí no hay nada" tampoco son datos."""
     for vacio in ("None", "N/A", "-", "  null  ", "NULL"):
         assert parse_group(json.dumps({"dataset": vacio}), ("dataset",)) == {}, vacio
+
+
+# --- enlace al código: contexto adicional solo para su grupo ---------------------
+
+
+def _paginas_del_prompt(llm: "FakeLLM") -> list[str]:
+    return [m[-1]["content"] for m in llm.chat_calls]
+
+
+def test_the_group_with_code_availability_gets_the_repository_link_chunk() -> None:
+    """Medido sobre 10 papers: agrupar los cuatro campos de reproducibilidad
+    hacía que el enlace solo se recuperara en 3 de 7 casos (43%), porque es
+    una nota al pie corta que pierde por similitud frente a párrafos densos.
+
+    El doble reproduce ese caso: la búsqueda semántica NO trae el fragmento del
+    enlace, y solo el barrido por páginas puede encontrarlo. (Una primera
+    versión de este test devolvía el enlace también en la búsqueda, y pasaba
+    con el complemento desactivado: no probaba nada.)"""
+    enlace = make_retrieved([("Code: github.com/a/b. Introducción", 1)])
+
+    class StoreQueNoRecuperaElEnlace(FakeStore):
+        def get_by_pages(self, paper_id, pages, include_references=False):
+            return enlace
+
+    store = StoreQueNoRecuperaElEnlace(make_retrieved([("párrafo largo sobre otra cosa", 6)]))
+    llm = FakeLLM("un valor")
+
+    run_extractor(make_state(), vector_store=store, llm=llm)
+
+    grupo_codigo = next(i for i, g in enumerate(GROUPS) if "code_availability" in g.fields)
+    assert "github.com/a/b" in _paginas_del_prompt(llm)[grupo_codigo]
+
+
+def test_the_other_groups_do_not_get_extra_context() -> None:
+    """En los demás campos agrupar no perdía recuperación (en cómputo hasta
+    ganaba: 100% frente a 89%): no se toca lo que funciona."""
+    solo_recuperado = make_retrieved([("párrafo ordinario", 6)])
+    extra_oculto = make_retrieved([("Code: github.com/a/b", 1)])
+
+    class StoreConEnlace(FakeStore):
+        def get_by_pages(self, paper_id, pages, include_references=False):
+            return extra_oculto
+
+    llm = FakeLLM("un valor")
+    run_extractor(make_state(), vector_store=StoreConEnlace(solo_recuperado), llm=llm)
+
+    for i, grupo in enumerate(GROUPS):
+        tiene = "github.com/a/b" in _paginas_del_prompt(llm)[i]
+        assert tiene == ("code_availability" in grupo.fields), grupo.name
+
+
+def test_without_any_link_the_group_still_works_as_before() -> None:
+    store = FakeStore(make_retrieved([("párrafo sin enlaces", 6)]))
+
+    extraction = run_extractor(make_state(), vector_store=store, llm=FakeLLM("un valor"))["extraction"]
+
+    assert extraction.unparsed_groups == ()
+    assert extraction.code_availability is not None

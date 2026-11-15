@@ -12,6 +12,20 @@ Si la respuesta no aparece en el contexto, di que no tienes suficiente informaci
 Indica siempre la fuente de la respuesta con el número de página.
 """
 
+# El idioma de la respuesta NO está fijado en el prompt, a propósito.
+#
+# Se probó añadir "Responde siempre en español" y empeora lo medido. Sobre el
+# dataset dorado (16 casos, preguntas en español): 13/16 -> 11/16 casos, 2 -> 3
+# negativas indebidas. Repetida 4 veces la pregunta que cambió, con el prompt
+# viejo se negó 0 de 4 y con el nuevo 2 de 4. Y no compensa: con preguntas en
+# español ya salen en español 16 de 16 respuestas (antes y después), así que la
+# deriva de idioma solo afecta a preguntas en inglés. Se revirtió.
+#
+# Consecuencia a tener presente: `is_refusal` reconoce las negativas por
+# marcadores, y una pregunta en inglés puede recibir una negativa en inglés.
+# Por eso la lista de marcadores incluye también las formas inglesas más
+# comunes (ver `_NO_INFO_MARKERS`).
+
 NO_CONTEXT_MESSAGE = "No tengo suficiente contexto en este paper para responder con confianza."
 
 # Línea que se añade al prompt solo cuando el contexto abarca varios papers.
@@ -40,8 +54,21 @@ _NO_INFO_MARKERS = (
     "no dispongo de suficiente informacion",
     "no se especifica",
     "no se menciona",
+    # Visto de verdad: "No se indica en el texto proporcionado si el código está
+    # disponible..." es una negativa correcta, y sin este marcador el dataset
+    # dorado la contó como alucinación (el caso `code-availability-absent`).
+    "no se indica",
     "no tengo suficiente contexto",
     "el contexto no",
+    # Negativas en inglés. El prompt no fija el idioma de la respuesta (ver más
+    # arriba), así que una pregunta en inglés puede recibir una negativa en
+    # inglés, y sin esto la API devolvería `is_refusal: false` sobre ella. Las
+    # dos grafías del apóstrofo: el modelo emite a veces el tipográfico.
+    "i don't have enough information",
+    "i don’t have enough information",
+    "i do not have enough information",
+    "not enough information",
+    "the context does not",
 )
 
 # Solo se mira el arranque de la respuesta: una respuesta buena puede mencionar
@@ -110,6 +137,7 @@ def answer_question(
     include_references: bool = False,
     system_prompt: str = SYSTEM_PROMPT,
     json_mode: bool = False,
+    extra_chunks: list[RetrievedChunk] | None = None,
 ) -> Answer:
     """Responde a `question` usando solo el contenido del paper indicado.
 
@@ -124,6 +152,9 @@ def answer_question(
     duplicar el montaje del contexto ni la construcción de las fuentes. Lo usa
     el Extractor para resolver varios campos en una sola llamada.
 
+    `extra_chunks` añade fragmentos al contexto además de los recuperados. Lo
+    usa el Extractor para pasar los fragmentos con enlace a repositorio.
+
     `paper_id` acepta uno, varios o ninguno. Cuando la respuesta acaba
     apoyándose en más de un paper, el contexto identifica de cuál viene cada
     fragmento y se le pide al modelo que lo diga. Con un solo paper el prompt
@@ -133,6 +164,14 @@ def answer_question(
     chunks: list[RetrievedChunk] = store.query(
         question, top_k=top_k, paper_id=paper_id, include_references=include_references
     )
+
+    # Fragmentos que quien llama sabe que hacen falta y el recuperador no trae
+    # (ver `repo_link_chunks`). Se añaden al final, sin duplicar los que ya
+    # estaban, y cuentan como fuentes igual que el resto: así la cita sigue
+    # saliendo de un fragmento real. Sin este parámetro, nada cambia.
+    if extra_chunks:
+        ya_estan = {(c.paper_id, c.page, c.text) for c in chunks}
+        chunks = chunks + [c for c in extra_chunks if (c.paper_id, c.page, c.text) not in ya_estan]
 
     if not chunks:
         return Answer(question=question, answer=NO_CONTEXT_MESSAGE, sources=[])

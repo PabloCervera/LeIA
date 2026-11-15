@@ -219,3 +219,6 @@ __marimo__/
 
 # LeIA: datos generados en tiempo de ejecución (base vectorial de Chroma)
 data/
+
+# Instrucciones locales para Claude Code (contiene notas de trabajo propias)
+CLAUDE.md

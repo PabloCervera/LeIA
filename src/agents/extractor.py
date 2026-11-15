@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from pydantic import ValidationError
 
-from src.agents.evidence import supporting_pages
+from src.agents.evidence import repo_link_chunks, supporting_pages
 from src.agents.schemas import model_for_fields
 from src.llm.groq_client import GroqJSONValidationError
 from src.rag.qa import Answer, answer_question, is_refusal
@@ -218,6 +218,29 @@ def _is_empty_value(valor: str) -> bool:
     return valor.strip().strip('".').lower() in _EMPTY_VALUES
 
 
+# Tope de páginas al barrer un paper entero; el mismo criterio que el Verificador.
+_MAX_PAGES = 200
+
+
+def _extra_context(group: FieldGroup, paper_id: str, store) -> list:
+    """Fragmentos que el recuperador no trae pero el grupo necesita.
+
+    Hoy solo el grupo con `code_availability`, y solo enlaces a repositorios.
+    Medido sobre 10 papers, agrupar los cuatro campos de reproducibilidad
+    hacía que la recuperación solo encontrara el enlace al código en el 43% de
+    los casos que lo tienen (3 de 7), frente al 86% (6 de 7) preguntando solo
+    por el código, porque el enlace es un fragmento corto -- casi siempre una
+    nota al pie de la página 1 -- que pierde por similitud frente a párrafos
+    más densos. En los otros tres campos agrupar no perdía nada (hasta ganaba
+    en cómputo: 100% frente a 89%), así que no se vuelve a nueve llamadas: se
+    complementa solo lo que falla. Sigue siendo una llamada al LLM por grupo.
+    """
+    if "code_availability" not in group.fields:
+        return []
+    cuerpo = store.get_by_pages(paper_id, list(range(1, _MAX_PAGES + 1)))
+    return repo_link_chunks(cuerpo)
+
+
 def _extract_group(
     group: FieldGroup, paper_id: str, store, llm
 ) -> tuple[dict[str, SourcedItem | None], bool]:
@@ -236,6 +259,7 @@ def _extract_group(
             llm=llm,
             system_prompt=_GROUP_PROMPT,
             json_mode=True,
+            extra_chunks=_extra_context(group, paper_id, store),
         )
     except GroqJSONValidationError:
         # La API rechazó la respuesta por no ser JSON válido. Es el mismo

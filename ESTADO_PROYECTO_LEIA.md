@@ -1317,6 +1317,10 @@ exactamente para esto— y sigue. Todo lo demás se sigue propagando.
 
 ### 14.5 Lo que se encontró y NO se arregló
 
+> **Actualización 2026-11-15:** el falso negativo de código disponible y la deriva
+> de idioma se tratan en la sección 16. El primero se resolvió; el segundo se
+> midió y se decidió **no** arreglar.
+
 - **Falso negativo en "código disponible"**. DROID-SLAM publica código y el
   enlace está en la página 1; el informe lo marca como no reportado. No es el
   extractor: es el recuperador, que no trae la página 1 **ni con `top_k=20`**,
@@ -1465,6 +1469,8 @@ práctica la máquina se reinicia sola: `fly scale memory 2048`.
 
 ### 15.6 Hallazgo colateral, sin arreglar: falso positivo del Verificador
 
+> **Resuelto el 2026-11-15**, ver sección 16.1.
+
 Durante la prueba, el Verificador marcó "GPUs" como no presente en LightGlue
 (`ATENCIÓN — datos que no cuadran`). **No es una alucinación**: el paper dice
 "GPU" (5 veces, nunca "GPUs"), el modelo lo pluralizó y `_RUIDO` en
@@ -1478,3 +1484,105 @@ positivo hace que se acabe ignorando el aviso. Fix probable: tratar la `s` final
 tras una sigla en mayúsculas como plural, en `_variants` y en el filtro de
 `_RUIDO`. Se deja sin tocar a propósito por no estar en el alcance, y porque
 conviene probarlo contra varios papers y no contra uno.
+
+---
+
+## 16. Cinco pendientes para poder publicarlo (2026-11-15)
+
+Los tres hallazgos de las secciones 14.5 y 15.6, más licencia y comprobación del
+CI. Dos se resolvieron como se esperaba y **uno se resolvió al revés de lo
+propuesto**, que es lo más útil de la sección.
+
+### 16.1 Siglas en plural (resuelto)
+
+`GPUs` salía como "no está en el paper" cuando el paper dice `GPU` (5 veces,
+nunca `GPUs`). `_singular()` en `evidence.py` comprueba la forma singular de una
+sigla en mayúsculas con una `s` final, y el filtro de ruido pasa por ella.
+
+Control: la línea base de los informes guardados (21 afirmaciones, 1 sospechosa)
+**no cambia** tras el arreglo, y la sospechosa sigue siendo `NRPE`, la
+alucinación real de DROID-SLAM. Se verificó con mutación (6 tests fallan sin el
+arreglo) y con el caso real de LightGlue contra el PDF. Dos de mis primeros tests
+no afirmaban nada (`or True`) y se reescribieron: el mismo error que ya registró
+la sección 10.3.
+
+### 16.2 "Código disponible" (resuelto, midiendo en 10 papers)
+
+La hipótesis de 14.5 era que agrupar costaba recuperación. Medida sobre los 10
+PDF disponibles, sin LLM, y **concentrada en un solo campo**:
+
+| Estrategia | code | variación | cómputo | hiperparám. | total |
+|---|---|---|---|---|---|
+| Pregunta agrupada (actual) | 3/7 | 5/7 | 9/9 | 5/6 | 76% |
+| Multi-consulta, mismos huecos | 4/7 | 4/7 | 8/9 | 3/6 | 66% |
+| Una pregunta por campo | 6/7 | 5/7 | 8/9 | 5/6 | 83% |
+
+Agrupar solo perdía en `code_availability` (43% frente a 86%); en cómputo
+ganaba. Repartir los 8 huecos entre campos (multi-consulta) **empeoraba**. Y
+ninguna redacción de la pregunta de código ayudó con pocos fragmentos: el
+enlace es una nota al pie corta, casi siempre en la página 1, que pierde por
+similitud frente a párrafos densos.
+
+Es un dato literal, así que se busca como tal: `repo_link_chunks()` añade al
+contexto del grupo que lleva `code_availability` hasta 3 fragmentos del cuerpo
+con un enlace a un repositorio. **Sigue siendo una llamada al LLM por grupo**; no
+se volvió a nueve.
+
+Cautelas: mi "verdad" de la medición se definió con una regex, así que medir el
+barrido léxico con ella habría sido circular. Por eso se **leyeron a mano** los
+enlaces: los 6 encontrados eran el código propio y los 4 papers sin enlace no
+daban ninguno. Con el LLM real: 4 de 4 papers con código lo detectan y 2 de 2 sin
+código devuelven `None`. La muestra es de 10 papers y se comprobó por la API del
+contenedor (DROID-SLAM: `cumple`, con la URL).
+
+Defecto conocido y no tocado: la cita de ese campo sale con varias páginas
+(`1, 2, 6, 7, 9`) aunque el enlace solo esté en la 1, porque el único token
+discriminante es el nombre del método. Usar la URL como token arriesga falsos
+positivos del Verificador: el PDF parte las URL con espacios
+(`github.com/smbonilla/ GaussianPancakes`).
+
+### 16.3 Idioma de las respuestas: NO se fijó, y es la decisión correcta
+
+Se propuso fijarlo con una línea en el prompt. Se midió antes de dejarlo, con el
+dataset dorado y el LLM real:
+
+| | casos | acierto de página | negativas indebidas | alucinaciones |
+|---|---|---|---|---|
+| Antes | 13/16 | 85% | 2 | 0 |
+| Con "responde en español" | 11/16 | 85% | 3 | 1 |
+
+Repetida 4 veces la pregunta que cambió: **0/4 negativas con el prompt viejo,
+2/4 con el nuevo**. Instruir el idioma hace que el modelo se niegue más. Y no
+compensaba: con preguntas en español ya salen en español **16 de 16** respuestas,
+antes y después. La deriva de idioma solo afecta a preguntas en inglés.
+
+**Se revirtió.** El `SYSTEM_PROMPT` queda intacto y el porqué escrito en
+`qa.py`. Había además una trampa que habría pasado inadvertida: se pensó en
+"responder en el idioma de la pregunta", pero `is_refusal` reconoce las negativas
+por marcadores en español, así que una negativa en inglés se habría tomado por
+una respuesta con contenido.
+
+De esta medición salió un defecto real y determinista, independiente del
+prompt: el modelo contestó *"No se indica en el texto proporcionado si…"*, una
+negativa correcta, y `is_refusal` no conocía el marcador, así que la contó como
+**alucinación** en el dataset dorado. Se añadieron `no se indica` y las
+negativas inglesas más comunes. El compromiso conocido (una respuesta corta que
+mencione de pasada "no se indica" cae en la ventana de 120 caracteres) ya lo
+tenía `no se menciona`.
+
+### 16.4 Licencia y CI
+
+- **`LICENSE` (MIT)** añadida. La elección y el titular (`Pablo Cervera`) son
+  decisiones del autor y se pueden cambiar.
+- **CI sin verificar**: el repositorio es privado (404 sin sesión) y no hay `gh`.
+  Hay que mirar la pestaña Actions tras subir; el cambio de 800 a 2000 en la
+  prueba de humo de compose es lo más probable que falle si algo falla.
+
+### 16.5 Lo que enseña esta tanda
+
+Un patrón nuevo respecto a la sección 12: **dos de los tres arreglos propuestos
+estaban mal planteados hasta que se midieron.** "Agrupar cuesta recuperación" era
+cierto solo para un campo; "fijar el idioma" resolvía un problema que casi no
+existía y creaba otro. Medir antes de arreglar evitó empeorar el sistema dos
+veces seguidas, y la medida original del Sprint 4 (agrupar no cuesta nada) era
+correcta pero se tomó sobre un solo paper.
