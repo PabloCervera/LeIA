@@ -1,0 +1,9 @@
+# Los scripts de shell se ejecutan dentro de un contenedor Linux: deben llevar
+# finales de línea LF aunque el repositorio se clone en Windows.
+#
+# Con core.autocrlf=true (el valor por defecto del instalador de Git para
+# Windows), un .sh se descarga con CRLF y el contenedor falla al arrancar con
+# `exec ... no such file or directory`: el intérprete se busca como `/bin/sh\r`.
+# El mensaje no menciona los finales de línea por ningún lado.
+*.sh text eol=lf
+Dockerfile text eol=lf

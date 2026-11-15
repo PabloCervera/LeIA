@@ -10,11 +10,13 @@ import streamlit as st
 from src.agents.comparator import compare
 from src.agents.rigor import ChecklistStatus
 from src.analysis_store import NotAnalyzedError, load_extraction
+from src.config import ACCESS_PASSWORD
 from src.embeddings.embedder import SentenceTransformerEmbedder
 from src.ingest.parser import ParserError
 from src.llm.groq_client import GroqClient, GroqError
 from src.pipeline import analyze_paper, ingest_pdf, scan_paper_for_injection
 from src.rag.qa import answer_question
+from src.security.access import is_access_granted
 from src.vectorstore.chroma_store import ChromaStore
 
 # Nombre legible de cada criterio, para no enseñar el identificador interno.
@@ -359,9 +361,36 @@ def pantalla_comparar() -> None:
         st.markdown(f"**No lo cumple ninguno:** {campos}")
 
 
+def pedir_acceso() -> bool:
+    """Pantalla de contraseña, solo si la instancia la exige. True = pasar.
+
+    Va ANTES de montar nada: con la contraseña pendiente no se carga el modelo
+    de embeddings ni se toca el store, así que quien no tiene la clave tampoco
+    consume memoria ni cuota. El acceso concedido se recuerda en la sesión para
+    no volver a pedirlo en cada interacción (Streamlit reejecuta el script
+    entero con cada clic).
+    """
+    if is_access_granted(ACCESS_PASSWORD, None):
+        return True
+    if st.session_state.get("acceso_concedido"):
+        return True
+
+    st.title("LeIA")
+    st.caption("Esta instancia es privada. Introduce la contraseña de acceso.")
+    intento = st.text_input("Contraseña", type="password")
+    if intento:
+        if is_access_granted(ACCESS_PASSWORD, intento):
+            st.session_state["acceso_concedido"] = True
+            st.rerun()
+        st.error("Contraseña incorrecta.")
+    return False
+
+
 def main() -> None:
     """Monta la aplicación y reparte en pestañas."""
     st.set_page_config(page_title="LeIA", page_icon="📄", layout="wide")
+    if not pedir_acceso():
+        return
     st.title("LeIA")
     st.caption(
         "Lector de literatura científica con RAG citado a nivel de página. "
