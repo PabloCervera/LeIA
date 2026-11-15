@@ -1,8 +1,8 @@
 # LeIA — Estado del proyecto
 
-> Documento de valoración: qué está construido y probado (Sprints 1 y 2 cerrados, Sprint 3 en curso) y qué queda por delante. Pensado para retomar el trabajo sin tener que releer todo el historial de la sesión.
+> Documento de valoración: qué está construido y probado (Sprints 1 a 4 cerrados; del 5 solo queda el despliegue) y qué queda por delante. Pensado para retomar el trabajo sin tener que releer todo el historial de la sesión.
 >
-> Es también el único sitio donde vive la memoria del proyecto: decisiones de diseño, bugs reales con su causa raíz (secciones 2.4, 3.5 y 4.7) y roadmap (sección 4).
+> Es también el único sitio donde vive la memoria del proyecto: decisiones de diseño, bugs reales con su causa raíz (secciones 2.4, 3.5, 4.7, 14 y 15) y roadmap.
 
 ---
 
@@ -18,11 +18,15 @@ Cerrado en la última sesión: los dos supuestos sobre LangGraph confirmados con
 
 **Sprint 3 — cerrado.** Infraestructura de evaluación construida y funcionando: dataset dorado anotado a mano, runner con LLM, runner de solo recuperación (sin LLM), QASPER convertido e ingestado, Ragas conectado con sus métricas sin LLM, **Agente Verificador** en el grafo y **CI en GitHub Actions**. Hay línea base medida y tres experimentos cerrados. Ejecutarlo todo contra la API real destapó **5 bugs** (15 a 19) y un fallo de diseño en las citas, ya arreglado: se citan las páginas que de verdad respaldan cada dato. `top_k=8` es el valor por defecto, medido end-to-end. Ver secciones 4.8 a 4.12.
 
-**Sprint 4 — en curso.** Preguntar a varios papers a la vez (`--ask` sin `--paper-id`) y tabla comparativa (`--compare`) funcionando; la comparación no gasta LLM porque reutiliza las extracciones guardadas. Queda la detección de contradicciones. Ver sección 5.
+**Sprint 4 — cerrado** (Langfuse aplazado). Preguntar a varios papers a la vez (`--ask` sin `--paper-id`) y tabla comparativa (`--compare`) funcionando; la comparación no gasta LLM porque reutiliza las extracciones guardadas. La detección de contradicciones se descartó a conciencia, no por tiempo: no hay forma de medirla con lo que hay, y sería la única pieza del proyecto sin una medida detrás. Ver sección 5.
 
 **Interfaz web funcionando** (`streamlit run app.py`), adelantada del Sprint 5 porque la prioridad acordada era el uso. Ver sección 6.
 
-**El resto del Sprint 5 y el 6 — no iniciados**: guardrails con Pydantic, filtro de prompt injection, FastAPI, Docker y despliegue.
+**Sprint 5 — hecho a falta del despliegue**: salida estructurada validada con Pydantic (sección 7), filtro de prompt injection (sección 8), Docker y Compose (sección 9) y API HTTP con siete endpoints (sección 10). El streaming por WebSocket se descartó con motivo. El despliegue en Fly.io está **preparado y verificado en local, pero no ejecutado** (requiere cuenta y tarjeta del dueño): ver sección 15 y `DESPLIEGUE.md`.
+
+**Sprint 6 — no iniciado**: fine-tuning con LoRA, opcional.
+
+**Revisión tras cuatro meses parado (2026-11-09).** El proyecto se retomó y se verificó entero contra la API real: 5 papers nuevos ingestados, `--ask`, `--analyze`, `--compare`, API HTTP e interfaz web ejercitados de punta a punta, y la línea base de recuperación reproducida exactamente (77% con `top_k=5`, 85% con `top_k=8`). Destapó **4 bugs nuevos (20 a 23)**, uno de ellos bloqueante, todos corregidos. Ver sección 14.
 
 ---
 
@@ -1231,3 +1235,245 @@ Cada módulo se ha construido con el mismo ciclo: explicación del concepto → 
 - *Posponer los tests al final del sprint*: neutro, no perjudicial. Los 7 bugs del Sprint 2 no eran fallos de lógica pura y ningún test escrito antes los habría cazado — salieron de ejecutar el sistema de verdad.
 - *Lo que sí conviene cambiar en el Sprint 3*: **verificar contra un caso real antes de escribir los tests, no después.** Aquí se hizo al revés y hubo que reescribir expectativas; además, los tests más valiosos (los de negativas del extractor) están construidos con cadenas literales de la ejecución real, que no se podían inventar de antemano.
 - *Riesgo detectado para el Sprint 3*: la parte que más fallos ocultó fue precisamente la que no tenía forma de medirse (calidad de recuperación y de extracción). El Agente Verificador y las evals con Ragas no son un extra de portfolio: son la respuesta directa a lo que ha fallado aquí.
+
+---
+
+## 14. Revisión tras cuatro meses parado (2026-11-09)
+
+El proyecto llevaba desde el 2026-09-09 sin tocarse. Antes de enseñárselo a
+nadie se verificó entero contra la API real, no solo leyendo el código:
+5 papers nuevos ingestados (LightDepth, DROID-SLAM, CudaSIFT-SLAM, NR-SLAM),
+`--ask` a uno y a varios, `--analyze`, `--compare`, los siete endpoints de la
+API y la interfaz web de punta a punta.
+
+**Lo que aguantó**: los 367 tests, en verde. Y, más importante, **la línea base
+de recuperación se reproduce exactamente** — 77% con `top_k=5` y 85% con
+`top_k=8`, los mismos números que quedaron anotados en septiembre. Las medidas
+del proyecto no eran decorativas.
+
+**Lo que no aguantó**: cuatro bugs, uno de ellos bloqueante. Los cuatro son del
+mismo tipo, y es un tipo nuevo en este historial.
+
+### 14.1 Bug 20 (bloqueante) — `--analyze` muerto por el presupuesto de tokens
+
+`--analyze` fallaba entero con `400 json_validate_failed`. El error habla de
+JSON, así que lo primero que se miró fue el prompt y el esquema: los dos
+estaban bien, y `json_mode` funcionaba en una prueba aislada.
+
+La causa estaba dos capas más abajo. `GROQ_MAX_TOKENS` valía 800, medido en su
+día contra un modelo que no razonaba. El modelo configurado ahora
+(`openai/gpt-oss-120b`) **razona siempre, y sus tokens de razonamiento se
+cobran del mismo presupuesto de salida**. Medido por grupo del Extractor:
+
+| Grupo | tokens de salida | con 800 | con 2.000 |
+|---|---|---|---|
+| planteamiento | 232 | OK | OK |
+| **experimentos** | **1.196 – 1.544** | **falla 2/2** | **OK** |
+| reproducibilidad | 516 – 636 | OK | OK |
+
+El modelo se quedaba sin presupuesto *antes* de empezar a escribir el JSON,
+devolvía una generación vacía (`failed_generation: ''`) y la API rechazaba la
+petición. Subido el defecto a 2.000: los tres grupos pasan 6 de 6.
+
+> Lo interesante no es el número, es que **el mensaje de error apuntaba al
+> sitio equivocado**. Un fallo de presupuesto se presentó como un fallo de
+> formato. Es el mismo patrón que las comillas del `.env` (sección 10.4), que
+> se presentaban como un fallo de red.
+
+### 14.2 Bug 21 — el modelo por defecto había caducado
+
+`config.py` tenía `qwen/qwen3.6-27b` como defecto. Groq ya no lo sirve (hoy es
+`qwen/qwen3.8-27b`). No afectaba a quien tuviera `GROQ_MODEL` en su `.env` —
+por eso no se notaba— pero cualquiera que clonara el repositorio se encontraba
+un 404. **Cuarta vez que lo externo caduca solo** (patrón 4 de la sección 12).
+
+### 14.3 Bug 22 — el CLI reventaba al imprimir una respuesta ya pagada
+
+`UnicodeEncodeError` en la primera pregunta real. En Windows, con la salida
+redirigida, Python usa cp1252, y gpt-oss cita con corchetes CJK
+(`【Fragmento 1-página 6】`). La respuesta estaba calculada, la llamada de pago
+gastada, y se perdía entera al imprimirla.
+
+Arreglado en `configurar_salida_utf8()`, con `errors="replace"` como segunda
+red. **Fallar en la presentación lo que ya se ha calculado y cobrado es el peor
+sitio donde fallar**, y es justo el sitio que este proyecto tenía sin tests
+(patrón 5 de la sección 12: `print_report` tampoco los tenía).
+
+### 14.4 Bug 23 — un grupo pasado de presupuesto abortaba el informe entero
+
+Consecuencia del 20, pero independiente: el `GroqAPIError` del grupo
+`experimentos` subía hasta arriba y mataba el análisis. Los otros seis campos
+se habrían extraído sin problema.
+
+La tentación era capturar `GroqAPIError` y seguir. **Eso habría sido un bug
+peor**: un 401 o un 429 agotado afectan a las tres llamadas, y tragárselos
+convertiría "no hay credenciales" en "este paper no reporta nada" — un informe
+completo, bien formateado y falso. El patrón 2 de la sección 12, otra vez.
+
+La solución fue distinguir en la capa que sabe: `GroqJSONValidationError`,
+subclase de `GroqAPIError`, para el único 400 que habla de *una* respuesta y no
+de la cuenta. El Extractor lo anota en `unparsed_groups` —que existía
+exactamente para esto— y sigue. Todo lo demás se sigue propagando.
+
+### 14.5 Lo que se encontró y NO se arregló
+
+- **Falso negativo en "código disponible"**. DROID-SLAM publica código y el
+  enlace está en la página 1; el informe lo marca como no reportado. No es el
+  extractor: es el recuperador, que no trae la página 1 **ni con `top_k=20`**,
+  porque la pregunta del grupo `reproducibilidad` mezcla cuatro campos y el
+  vector resultante no se parece a ninguno. La misma pregunta suelta sí la
+  encuentra.
+
+  Esto **contradice parcialmente la medida de la sección 4.13**, que concluyó
+  que agrupar no costaba recuperación. Aquella medida es correcta y está bien
+  hecha; lo que falla es su alcance: se tomó sobre un solo paper
+  (cobertura 12/13) y se generalizó. Arreglarlo bien exige medirlo sobre
+  varios papers antes de decidir entre volver a las 9 llamadas, partir solo el
+  grupo de reproducibilidad, o dejarlo documentado. Se deja sin tocar a
+  propósito: cambiarlo a ojo sería repetir el patrón 3 (heurísticas razonadas
+  en vez de medidas) justo en el sitio donde ya mordió.
+
+- **El idioma de la respuesta no está fijado**: la misma pregunta salió en
+  inglés por el CLI y en español por la API. Fijarlo es una línea en el
+  `SYSTEM_PROMPT`, pero ese prompt es el que sostiene la línea base del
+  dataset dorado; tocarlo sin volver a medir invalidaría los números.
+
+- **El despliegue**, único pendiente real del Sprint 5. Docker no se pudo
+  verificar en esta sesión: el demonio no estaba arrancado.
+
+### 14.6 Una trampa de entorno que no es del proyecto
+
+`pytest` moría con `Windows fatal exception: access violation` en los tres
+ficheros que usan una Chroma real. **No era LeIA**: el plugin de pytest de
+`dash` 2.15.0, instalado en el Python global, rompe el backend en Rust de
+`chromadb`. Reducido a cuatro líneas fuera del repositorio; con `-p no:dash`
+pasa todo. Anotado en el README porque el síntoma —la suite entera cayéndose—
+apunta a este proyecto y no lo es.
+
+### 14.7 Qué añade esta tanda al patrón de la sección 12
+
+Los bugs del Sprint 1 eran de código, los del 2 y 3 de sistema. Estos cuatro
+son de un tercer tipo: **ninguno existía cuando se escribió el código**. El
+modelo cambió, el proveedor retiró otro, y un valor medido correctamente en su
+momento dejó de valer porque la pieza de debajo empezó a gastar presupuesto de
+una forma nueva.
+
+Un proyecto que depende de una API externa **se pudre estando parado**, y la
+suite de tests no se entera: los 367 tests seguían en verde con `--analyze`
+completamente inservible, porque son offline por diseño — que sigue siendo la
+decisión correcta. Lo que falta no es más cobertura offline, sino una
+comprobación de humo contra la API real que se ejecute antes de dar por bueno
+el proyecto después de un parón.
+
+---
+
+## 15. Preparación del despliegue (2026-11-14)
+
+Lo único que quedaba del Sprint 5. **Preparado y verificado en local bajo las
+condiciones de Fly.io; no desplegado**, porque crear la cuenta, meter la tarjeta
+y guardar las claves son decisiones del dueño. Los pasos están en
+[`DESPLIEGUE.md`](DESPLIEGUE.md).
+
+### 15.1 Dónde cabe: se midió antes de elegir
+
+Un proceso con el modelo de embeddings cargado ocupa **~550 MB** (15 MB de
+Python base, +92 de imports del proyecto, +418 al cargar el modelo). Eso decide
+la plataforma antes que el precio:
+
+| Plataforma | Resultado |
+|---|---|
+| Render (gratis) | 512 MB: no arranca |
+| Hugging Face Spaces | 16 GB, pero los Docker Spaces exigen plan de pago |
+| **Fly.io** | 1 GB, se apaga sola, factura condonada bajo 5 $/mes |
+
+Fly no tiene tier gratuito y pide tarjeta tras 7 días de crédito de prueba; el
+coste esperado con auto-apagado es de céntimos. Los datos de las tres vienen de
+sus páginas oficiales y **cambian**: revisar antes de actuar si pasa tiempo. Se
+despliega solo la interfaz: la API cargaría un segundo modelo (~1,1 GB entre las
+dos).
+
+### 15.2 La URL pública gasta tu cuota: contraseña de acceso
+
+Desplegado, `GROQ_API_KEY` vive en el servidor y cualquiera con la URL gasta la
+cuota (un análisis ≈ 8.000 tokens; tope diario 200.000). Se añade
+`LEIA_ACCESS_PASSWORD`, opcional: vacía deja la interfaz abierta (local y
+compose); definida, `pedir_acceso()` corta ANTES de montar nada.
+
+- La comparación usa `hmac.compare_digest`, sobre bytes (con `str` una `ñ` lanza
+  `TypeError`), y una entrada vacía nunca pasa cuando hay contraseña: sin esa
+  guarda, `"" == ""` dejaría la puerta abierta ante una variable mal escrita.
+- Sin la clave **no se carga el modelo**: medido, 133 MB tras una contraseña
+  incorrecta. Importa porque en 1 GB eso decide si un visitante cualquiera puede
+  tumbar la instancia.
+- El límite de subida de Streamlit era 200 MB; en 1 GB un PDF así la tumba. Ahora
+  30 MB, el mismo tope que la API.
+
+### 15.3 Bugs encontrados al verificar (24 y 25)
+
+**Bug 24 — mi propio cambio rompía Chroma, y la suite no podía verlo.** Fly monta
+los volúmenes como `root` y la imagen corría como `leia`, así que se añadió un
+entrypoint que corrige el propietario y baja privilegios. Pero al quitar
+`USER leia`, el `HEALTHCHECK` —que importa `src.pipeline` y por tanto
+`src.config`, que hace `mkdir` de los directorios de datos— pasó a ejecutarse
+como root. Corrió antes que nada escribiera en el volumen, creó `chroma/` y
+`extractions/` como root, y la app, ya sin privilegios, falló con
+`unable to open database file`. Un mensaje que habla de SQLite y no de permisos.
+
+Afectaba también a `docker compose`, no solo a Fly. Solo apareció al probar la
+imagen con un **volumen propiedad de root** y ejecutar trabajo real dentro: ningún
+test offline lo cubre ni podría. Arreglado por dos vías: el healthcheck baja
+privilegios (`runuser -u leia`) y el entrypoint crea los subdirectorios ya con el
+propietario correcto. Es el patrón 5 de la sección 12 —el cambio se propagó a
+todo menos a donde no hay tests— en su versión de infraestructura.
+
+**Bug 25 — la sustitución de finales de línea rompe un `.sh` en silencio.** Con
+`core.autocrlf=true` (el valor por defecto en Windows) un script se descarga con
+CRLF y el contenedor muere con `exec ... no such file or directory`: el
+intérprete se busca como `/bin/sh\r`. El mensaje no menciona los finales de línea.
+Se añadió `.gitattributes` forzando LF en `*.sh` y `Dockerfile`.
+
+### 15.4 Qué se verificó, y bajo qué condiciones
+
+Imagen construida y ejecutada con `--memory=1g --memory-swap=1g` (el límite de la
+máquina de Fly) y un volumen propiedad de root:
+
+| Comprobación | Resultado |
+|---|---|
+| Healthcheck de Docker | `healthy` |
+| Volumen de root → propietario `leia` | ✅ |
+| Proceso de la app | uid 1000 (no root) |
+| Ingesta de LightGlue (18 págs, 15 MB) + `--analyze` completo | ✅, sin OOM |
+| **Pico de memoria del contenedor** | **884 MB de 1.024 MB** |
+| Contraseña incorrecta / correcta en la UI real | rechaza / abre |
+| `docker stop` | 2,4 s, SIGTERM recibido (exit 143) |
+| Biblioteca tras parar y arrancar | persiste |
+
+**El margen es estrecho.** 884 MB incluye caché de ficheros (reclamable bajo
+presión) y la prueba corrió con un proceso extra, así que es una cota
+razonablemente conservadora, no una garantía. No hubo ningún OOM. Si en la
+práctica la máquina se reinicia sola: `fly scale memory 2048`.
+
+### 15.5 Lo que NO se hizo
+
+- **Desplegar.** Requiere cuenta, tarjeta y claves del dueño. No se creó ni se
+  intentó nada en Fly.
+- **Probar el despliegue real.** Se verificó la imagen bajo las mismas
+  restricciones, no Fly en sí: el proxy, el arranque en frío y el
+  auto-apagado solo se verán al desplegar. Lo más probable que falle ahí es la
+  carga en frío (torch + modelo) frente al `grace_period` del check, puesto en 60 s.
+
+### 15.6 Hallazgo colateral, sin arreglar: falso positivo del Verificador
+
+Durante la prueba, el Verificador marcó "GPUs" como no presente en LightGlue
+(`ATENCIÓN — datos que no cuadran`). **No es una alucinación**: el paper dice
+"GPU" (5 veces, nunca "GPUs"), el modelo lo pluralizó y `_RUIDO` en
+`src/agents/evidence.py` solo filtra la forma singular, así que "GPUs" se cuela
+como sigla comprobable que "no está". El mismo fallo afectará a cualquier sigla
+en plural (`CNNs` frente a `CNN` en el texto).
+
+Es un defecto de calibración de un componente medido (patrón 3 de la sección 12),
+y el modelo de datos del Verificador es donde más cuesta equivocarse: un falso
+positivo hace que se acabe ignorando el aviso. Fix probable: tratar la `s` final
+tras una sigla en mayúsculas como plural, en `_variants` y en el filtro de
+`_RUIDO`. Se deja sin tocar a propósito por no estar en el alcance, y porque
+conviene probarlo contra varios papers y no contra uno.

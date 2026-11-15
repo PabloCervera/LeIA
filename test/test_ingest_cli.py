@@ -14,6 +14,7 @@ from src.agents.verifier import run_verifier
 from src.ingest_cli import (
     _clean_answer,
     _shorten,
+    configurar_salida_utf8,
     parse_paper_ids,
     print_report,
     require_any_ingested,
@@ -304,3 +305,61 @@ def test_every_named_paper_must_exist() -> None:
 
 def test_searching_everything_only_needs_something_ingested() -> None:
     require_any_ingested(FakeStore({"lightdepth": 10}), None)  # no debe lanzar
+
+
+# --- la salida no puede reventar por un carácter del modelo -------------------
+
+
+class _FlujoConCodificacion:
+    """Doble de sys.stdout que registra cómo se le pide reconfigurarse."""
+
+    def __init__(self, falla: Exception | None = None):
+        self.llamadas: list[dict] = []
+        self._falla = falla
+
+    def reconfigure(self, **kwargs) -> None:
+        self.llamadas.append(kwargs)
+        if self._falla is not None:
+            raise self._falla
+
+
+def test_the_output_is_reconfigured_to_utf8(monkeypatch) -> None:
+    """En Windows, con la salida redirigida, Python usa cp1252 y `print`
+    lanza UnicodeEncodeError con cualquier carácter que no quepa.
+
+    No es hipotético: gpt-oss cita con corchetes CJK (`【...】`) y la primera
+    pregunta real tumbó el CLI con un traceback, después de haber gastado --
+    y perdido -- la llamada de pago.
+    """
+    salida, error = _FlujoConCodificacion(), _FlujoConCodificacion()
+    monkeypatch.setattr("sys.stdout", salida)
+    monkeypatch.setattr("sys.stderr", error)
+
+    configurar_salida_utf8()
+
+    assert salida.llamadas == [{"encoding": "utf-8", "errors": "replace"}]
+    assert error.llamadas == [{"encoding": "utf-8", "errors": "replace"}]
+
+
+def test_a_stream_that_cannot_be_reconfigured_does_not_stop_the_program(monkeypatch) -> None:
+    """Un flujo sustituido (pytest capturando con StringIO, un pipe cerrado)
+    puede no tener `reconfigure` o rechazarlo. No poder ajustar la
+    presentación no es motivo para no arrancar."""
+    monkeypatch.setattr("sys.stdout", object())
+    monkeypatch.setattr("sys.stderr", _FlujoConCodificacion(falla=OSError("flujo cerrado")))
+
+    configurar_salida_utf8()  # no debe lanzar
+
+
+def test_errors_replace_is_requested_so_a_paid_answer_is_never_lost(monkeypatch) -> None:
+    """`errors="replace"` es la segunda red, y la que de verdad importa: si la
+    salida acaba en algo que no admite UTF-8, se ve un carácter de
+    sustitución en vez de perderse la respuesta entera. Fallar al imprimir lo
+    que ya se ha calculado y cobrado es el peor sitio donde fallar."""
+    salida = _FlujoConCodificacion()
+    monkeypatch.setattr("sys.stdout", salida)
+    monkeypatch.setattr("sys.stderr", _FlujoConCodificacion())
+
+    configurar_salida_utf8()
+
+    assert salida.llamadas[0]["errors"] == "replace"

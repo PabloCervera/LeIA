@@ -82,6 +82,47 @@ class GroqAPIError(GroqError):
     """
 
 
+class GroqJSONValidationError(GroqAPIError):
+    """Con `json_mode`, el modelo no produjo un JSON válido y la API lo rechazó.
+
+    Se separa del resto de 400 porque es el único fallo de esta capa que habla
+    de UNA respuesta concreta y no de la configuración o de la cuenta: un 401,
+    un 404 de modelo retirado o un 429 agotado van a tumbar también las demás
+    llamadas, mientras que esto puede irle bien a la siguiente pregunta.
+
+    Esa diferencia es la que permite al Extractor anotar el grupo que falló y
+    seguir con los otros dos, en vez de abortar el informe entero. Lo que NO
+    se puede hacer es tratar los dos casos igual: tragarse un 401 convertiría
+    "no hay credenciales" en "este paper no reporta nada", que es exactamente
+    el fallo silencioso con salida verosímil que más veces ha mordido aquí.
+
+    Visto de verdad con gpt-oss-120b y max_tokens bajo: el razonamiento agota
+    el presupuesto de salida antes de que empiece el JSON, la generación llega
+    vacía y la API devuelve `400 json_validate_failed`.
+    """
+
+
+# Código con el que la API marca "la respuesta no era un JSON válido".
+_JSON_VALIDATION_CODE = "json_validate_failed"
+
+
+def _es_fallo_de_json(error: APIError) -> bool:
+    """True si el 400 se debe a que el modelo no devolvió un JSON válido.
+
+    Se mira primero el cuerpo estructurado y solo después el texto: el código
+    es el contrato de la API, y el mensaje es prosa que el proveedor puede
+    reescribir cuando quiera.
+    """
+    cuerpo = getattr(error, "body", None)
+    if isinstance(cuerpo, dict):
+        detalle = cuerpo.get("error")
+        if isinstance(detalle, dict) and detalle.get("code") == _JSON_VALIDATION_CODE:
+            return True
+    if getattr(error, "code", None) == _JSON_VALIDATION_CODE:
+        return True
+    return _JSON_VALIDATION_CODE in str(error)
+
+
 class GroqClient:
     """Envoltorio mínimo sobre la API de chat de Groq."""
 
@@ -165,7 +206,12 @@ class GroqClient:
         try:
             response = self._client.chat.completions.create(**kwargs)
         except APIError as error:
-            raise GroqAPIError(
+            # El fallo de JSON se distingue del resto para que quien pida
+            # json_mode pueda decidir si reintentar o anotarlo -- ver
+            # GroqJSONValidationError. Los demás 4xx/5xx siguen subiendo
+            # iguales: hablan de la cuenta o del modelo, no de esta respuesta.
+            clase = GroqJSONValidationError if _es_fallo_de_json(error) else GroqAPIError
+            raise clase(
                 f"La API de Groq falló usando el modelo {self.model!r}: {error}"
             ) from error
 

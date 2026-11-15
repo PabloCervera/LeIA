@@ -389,12 +389,44 @@ def print_comparison(comparison) -> None:
     print()
 
 
+def configurar_salida_utf8() -> None:
+    """Hace que imprimir no pueda reventar por un carácter raro del modelo.
+
+    En Windows, cuando la salida se redirige (a un fichero, a `more`, a un
+    pipe), Python no usa la consola sino la codificación local -- cp1252 en
+    español -- y ahí `print` lanza `UnicodeEncodeError` con cualquier carácter
+    que no quepa. No es hipotético: gpt-oss cita con corchetes CJK
+    (`【Fragmento 1-página 6】`), así que la PRIMERA pregunta real tumbó el CLI
+    con un traceback, después de haber gastado la llamada de pago. La
+    respuesta ya estaba pagada y se perdía al imprimirla.
+
+    Se pide UTF-8, y además `errors="replace"` como segunda red: si la salida
+    acaba en algún sitio que no admite UTF-8, se ve un carácter de sustitución
+    en vez de perderse la respuesta entera. Fallar por la presentación lo que
+    ya se ha calculado y cobrado es el peor sitio donde fallar.
+
+    Solo hace falta aquí: la API y la interfaz web ya sirven UTF-8.
+    """
+    for flujo in (sys.stdout, sys.stderr):
+        reconfigure = getattr(flujo, "reconfigure", None)
+        # Un flujo sustituido (tests que capturan la salida con StringIO) no
+        # tiene reconfigure. No poder ajustarlo no es motivo para no arrancar.
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (ValueError, OSError):
+            pass
+
+
 def main() -> None:
     """Parsea los argumentos y despacha al modo correspondiente.
 
     Cada modo valida sus combinaciones obligatorias con `sys.exit(mensaje)`:
     un error de uso no merece un traceback.
     """
+    configurar_salida_utf8()
+
     parser = argparse.ArgumentParser(description="Ingesta y consulta de papers en LeIA")
     parser.add_argument("--pdf", type=Path, help="Ruta del PDF a ingestar")
     parser.add_argument("--list", action="store_true", help="Lista los papers ya ingestados")

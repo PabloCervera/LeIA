@@ -11,6 +11,7 @@ from src.llm.groq_client import (
     GroqAPIError,
     GroqClient,
     GroqError,
+    GroqJSONValidationError,
     GroqNotConfiguredError,
 )
 
@@ -77,10 +78,23 @@ def configured_env(monkeypatch):
     GROQ_REASONING_EFFORT se fija a None a propósito: sin esto, el valor real
     del `.env` de quien ejecute los tests se colaría dentro y cambiaría los
     kwargs esperados en las llamadas a la API.
+
+    GROQ_MAX_TOKENS se fija por el mismo motivo, y se añadió tarde: este
+    fixture aislaba tres de las cuatro variables, y la cuarta se coló. Al subir
+    el tope por defecto de 800 a 2.000, dos tests que afirmaban `max_tokens:
+    800` empezaron a fallar -- no porque el cliente estuviera mal, sino porque
+    estaban leyendo la configuración de producción a través del hueco.
+    Es la segunda vez que este mismo fixture aísla solo una parte de lo que
+    debía (ver el bug 3.5 #7 en ESTADO_PROYECTO_LEIA.md): una abstracción que
+    cubre el caso fácil y deja escapar el difícil.
+
+    El valor por defecto de verdad se afirma donde le corresponde, en
+    test_config.py, no de rebote aquí.
     """
     monkeypatch.setattr(groq_client_module, "GROQ_API_KEY", "clave-de-config")
     monkeypatch.setattr(groq_client_module, "GROQ_MODEL", "modelo-de-config")
     monkeypatch.setattr(groq_client_module, "GROQ_REASONING_EFFORT", None)
+    monkeypatch.setattr(groq_client_module, "GROQ_MAX_TOKENS", 800)
 
 
 @pytest.mark.parametrize("missing_key", [None, ""])
@@ -197,6 +211,91 @@ def test_both_failure_modes_share_one_base_so_the_cli_needs_a_single_except(conf
         client.chat([{"role": "user", "content": "hola"}])
 
     assert issubclass(GroqNotConfiguredError, GroqError)
+
+
+# --- el 400 de JSON, que es distinto de los demás ----------------------------
+#
+# Cuerpo real devuelto por la API con gpt-oss-120b y max_tokens corto: el
+# razonamiento agota el presupuesto de salida antes de empezar el JSON, la
+# generación llega vacía y la petición se rechaza entera.
+_CUERPO_JSON_INVALIDO = {
+    "error": {
+        "message": "Failed to validate JSON. Please adjust your prompt.",
+        "type": "invalid_request_error",
+        "code": "json_validate_failed",
+        "failed_generation": "",
+    }
+}
+
+
+def _raise_json_validation_error(**kwargs):
+    raise APIError(
+        message="Error code: 400 - " + str(_CUERPO_JSON_INVALIDO),
+        request=httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions"),
+        body=_CUERPO_JSON_INVALIDO,
+    )
+
+
+def test_a_json_validation_failure_gets_its_own_error_type(configured_env, groq_instances) -> None:
+    """Para que el Extractor pueda anotar el grupo y seguir con los otros dos.
+
+    Antes subía como GroqAPIError y un solo grupo pasado de presupuesto
+    abortaba el informe de un paper cuyos otros seis campos se habrían
+    extraído sin problema.
+    """
+    client = GroqClient()
+    groq_instances[0].chat.completions.create = _raise_json_validation_error
+
+    with pytest.raises(GroqJSONValidationError):
+        client.chat([{"role": "user", "content": "hola"}], json_mode=True)
+
+
+def test_the_json_error_is_still_an_api_error(configured_env, groq_instances) -> None:
+    """Quien no quiera distinguirlo no tiene que hacer nada: sigue siendo un
+    GroqAPIError, así que los `except` que ya existían lo recogen igual."""
+    client = GroqClient()
+    groq_instances[0].chat.completions.create = _raise_json_validation_error
+
+    with pytest.raises(GroqAPIError):
+        client.chat([{"role": "user", "content": "hola"}], json_mode=True)
+
+    assert issubclass(GroqJSONValidationError, GroqAPIError)
+
+
+def test_other_api_errors_are_not_mistaken_for_a_json_failure(configured_env, groq_instances) -> None:
+    """Lo importante del cambio es justo esto.
+
+    Un 401 o un 404 de modelo retirado afectan a las TRES llamadas del
+    Extractor. Si se colaran por la rama de "formato roto", el informe saldría
+    completo y diciendo que el paper no reporta nada -- el fallo silencioso
+    con salida verosímil que ya ha mordido tres veces en este proyecto.
+    """
+    client = GroqClient()
+    groq_instances[0].chat.completions.create = _raise_api_error
+
+    with pytest.raises(GroqAPIError) as error_info:
+        client.chat([{"role": "user", "content": "hola"}], json_mode=True)
+
+    assert not isinstance(error_info.value, GroqJSONValidationError)
+
+
+def test_the_json_failure_is_recognised_without_a_structured_body(configured_env, groq_instances) -> None:
+    """El cuerpo estructurado es el contrato, pero no siempre llega: el SDK
+    deja `body=None` cuando no puede parsear la respuesta. Ahí queda el texto,
+    que es peor contrato pero mejor que tratar el caso como un 401."""
+
+    def _raise_sin_cuerpo(**kwargs):
+        raise APIError(
+            message="Error code: 400 - json_validate_failed",
+            request=httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions"),
+            body=None,
+        )
+
+    client = GroqClient()
+    groq_instances[0].chat.completions.create = _raise_sin_cuerpo
+
+    with pytest.raises(GroqJSONValidationError):
+        client.chat([{"role": "user", "content": "hola"}], json_mode=True)
 
 
 # --- reasoning_effort ---------------------------------------------------------

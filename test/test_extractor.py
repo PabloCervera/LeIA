@@ -6,6 +6,9 @@ heredar de nada. Ningún test toca red, API real ni modelo de embeddings.
 import json
 import re
 
+import pytest
+
+from src.llm.groq_client import GroqAPIError, GroqJSONValidationError
 from src.agents.extractor import (
     GROUPS,
     ExtractionResult,
@@ -355,6 +358,94 @@ def test_an_empty_store_is_not_a_format_failure() -> None:
     extraction = run_extractor(make_state(), vector_store=FakeStore([]), llm=FakeLLM())["extraction"]
 
     assert extraction.unparsed_groups == ()
+
+
+# --- cuando es la API la que rechaza el JSON ----------------------------------
+
+
+class FakeLLMQueFallaEnUnGrupo:
+    """Falla con `json_validate_failed` solo en la llamada indicada.
+
+    Reproduce lo que pasa de verdad: el grupo `experimentos` pide tres campos
+    y gasta más tokens que los otros dos, así que es el único que se sale del
+    presupuesto. Los otros dos responden bien en la misma ejecución.
+    """
+
+    def __init__(self, fallo_en: int = 1, answer: str = "un valor"):
+        self._fallo_en = fallo_en
+        self._answer = answer
+        self.chat_calls: list[list[dict]] = []
+
+    def chat(self, messages, temperature: float = 0.0, reasoning_effort=None, json_mode: bool = False) -> str:
+        indice = len(self.chat_calls)
+        self.chat_calls.append(messages)
+        if indice == self._fallo_en:
+            raise GroqJSONValidationError("La API de Groq falló: json_validate_failed")
+        claves = re.findall(r'^- "(\w+)"$', messages[-1]["content"], flags=re.MULTILINE)
+        return json.dumps({campo: self._answer for campo in claves})
+
+
+def test_a_group_rejected_by_the_api_is_recorded_instead_of_aborting() -> None:
+    """Es el mismo fallo que un JSON mal formado, solo que detectado por el
+    proveedor antes que por nosotros, así que se trata igual.
+
+    Antes subía como GroqAPIError y abortaba el informe entero: un grupo
+    pasado de presupuesto dejaba sin análisis a un paper cuyos otros campos se
+    habrían extraído sin problema.
+    """
+    store = FakeStore(make_retrieved([("contenido", 6)]))
+    llm = FakeLLMQueFallaEnUnGrupo(fallo_en=1)
+
+    extraction = run_extractor(make_state(), vector_store=store, llm=llm)["extraction"]
+
+    assert extraction.unparsed_groups == (GROUPS[1].name,)
+
+
+def test_the_other_groups_still_produce_their_data() -> None:
+    """La razón de ser del cambio: que el informe salga con lo que sí se pudo
+    extraer, en vez de no salir."""
+    store = FakeStore(make_retrieved([("contenido", 6)]))
+    llm = FakeLLMQueFallaEnUnGrupo(fallo_en=1)
+
+    extraction = run_extractor(make_state(), vector_store=store, llm=llm)["extraction"]
+
+    # Grupo 0 (planteamiento) y grupo 2 (reproducibilidad) sí respondieron.
+    assert extraction.research_question is not None
+    assert extraction.methodology is not None
+    assert extraction.code_availability is not None
+    # Y los del grupo que la API rechazó quedan vacíos, no a medias.
+    assert extraction.dataset is None
+    assert extraction.metrics == []
+    assert extraction.results == []
+
+
+def test_the_three_groups_are_still_attempted_after_one_is_rejected() -> None:
+    """Que falle uno no debe cortar los siguientes."""
+    store = FakeStore(make_retrieved([("contenido", 6)]))
+    llm = FakeLLMQueFallaEnUnGrupo(fallo_en=0)
+
+    run_extractor(make_state(), vector_store=store, llm=llm)
+
+    assert len(llm.chat_calls) == EXPECTED_QUESTION_COUNT
+
+
+def test_an_api_error_that_is_not_about_json_still_aborts() -> None:
+    """Lo que NO se puede hacer es tragárselo todo.
+
+    Un 401 o un 429 agotado afectan a las tres llamadas. Convertirlos en
+    "este paper no reporta nada" produciría un informe completo, bien
+    formateado y falso -- el fallo silencioso con salida verosímil que ya ha
+    mordido tres veces en este proyecto.
+    """
+
+    class FakeLLMSinCredenciales:
+        def chat(self, messages, temperature: float = 0.0, reasoning_effort=None, json_mode: bool = False) -> str:
+            raise GroqAPIError("La API de Groq falló: 401 Invalid API Key")
+
+    store = FakeStore(make_retrieved([("contenido", 6)]))
+
+    with pytest.raises(GroqAPIError):
+        run_extractor(make_state(), vector_store=store, llm=FakeLLMSinCredenciales())
 
 
 def test_the_string_null_counts_as_absent_not_as_data() -> None:

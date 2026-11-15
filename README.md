@@ -104,21 +104,44 @@ leia/
 
 ## Instalación
 
-Las dos formas necesitan un fichero `.env` en la raíz (está en `.gitignore`):
+Las dos formas necesitan un fichero `.env` en la raíz (está en `.gitignore`).
+Hay plantilla, así que no hay que escribirlo a mano:
+
+```bash
+cp .env.example .env     # Windows: copy .env.example .env
+```
+
+Lo único obligatorio es rellenar `GROQ_API_KEY`; el resto tiene valores por
+defecto que funcionan.
 
 ```bash
 GROQ_API_KEY=          # obligatorio — https://console.groq.com/keys
-GROQ_MODEL=            # opcional — por defecto, el de config.py
-GROQ_REASONING_EFFORT= # `none` si el modelo razona (Qwen); vacío si no (Llama).
-                       #   Con razonamiento activo, la cadena de pensamiento se
-                       #   guarda como si fuera un dato del paper, y además la
-                       #   salida estructurada en JSON deja de funcionar.
-GROQ_MAX_TOKENS=       # opcional — tope de salida por respuesta, 800 por defecto.
-                       #   El tier gratuito limita a 1.000 por minuto y mira el
-                       #   tamaño esperado, no el real.
+GROQ_MODEL=            # opcional — por defecto openai/gpt-oss-120b
+GROQ_REASONING_EFFORT= # depende del modelo, y los casos son incompatibles:
+                       #   gpt-oss -> vacío. Razona siempre y rechaza `none`
+                       #       con un 400; su razonamiento viaja en un campo
+                       #       aparte, así que no contamina la extracción.
+                       #   Qwen    -> `none`. Si no, el bloque <think> se
+                       #       guarda como si fuera un dato del paper.
+                       #   Llama   -> vacío. Devuelven 400 si se manda.
+GROQ_MAX_TOKENS=       # opcional — tope de salida por respuesta, 2000 por
+                       #   defecto. No lo bajes a la ligera: ver el aviso.
 CHROMA_DIR=            # opcional — por defecto data/chroma
 EXTRACTIONS_DIR=       # opcional — por defecto data/extractions
 ```
+
+> **Sobre `GROQ_MAX_TOKENS`.** Con un modelo que razona, los tokens de
+> razonamiento se cobran de este mismo presupuesto. Estuvo en 800 —medido con
+> un modelo que no razonaba— y eso dejó `--analyze` inservible: el grupo más
+> caro del Extractor gasta entre 1.196 y 1.544 tokens, se quedaba sin margen
+> antes de emitir el JSON y la API devolvía un `400 json_validate_failed`, un
+> error que habla de JSON y manda a mirar el prompt. Quedarse corto no acorta
+> la respuesta: la anula entera.
+
+> **Los modelos caducan solos.** Groq retira modelos sin avisar y el síntoma
+> es un 404 que no los nombra. Ya pasó con `qwen/qwen3.6-27b`, que era el
+> valor por defecto. Para ver los que siguen vivos:
+> `python -c "from groq import Groq; print([m.id for m in Groq().models.list().data])"`
 
 Una variable definida pero vacía cuenta como no definida y se usa el valor por
 defecto. En Docker las rutas de datos no hay que tocarlas: el volumen se monta
@@ -145,6 +168,14 @@ docker compose run --rm -v "$PWD/papers:/papers" leia \
 ```
 
 Los papers ingestados viven en un volumen y sobreviven a `docker compose down`.
+
+### En una URL pública
+
+Para que alguien lo pruebe sin instalar nada, [`DESPLIEGUE.md`](DESPLIEGUE.md)
+explica cómo subir la interfaz a Fly.io, protegida con contraseña. Allí también
+está el porqué de la plataforma: se midió que la app ocupa ~550 MB con el modelo
+cargado, lo que descarta los tiers de 512 MB, y los Docker Spaces de Hugging Face
+ya no son gratuitos.
 
 ### En local
 
@@ -252,6 +283,19 @@ pytest -v
 
 Todos los tests son offline por diseño: ninguno depende de red, de una API key real, ni de tener el modelo de embeddings descargado.
 
+> **Si `pytest` muere con `Windows fatal exception: access violation`**, no es
+> el proyecto. El plugin de pytest de `dash` (probado con 2.15.0) rompe el
+> backend en Rust de `chromadb`, y la suite se cae en los tres ficheros que
+> usan una Chroma de verdad. Se reproduce en cuatro líneas fuera de este
+> repositorio. Si lo tienes instalado en el mismo entorno:
+>
+> ```bash
+> pytest -p no:dash
+> ```
+>
+> Es un buen argumento para instalar el proyecto en un entorno virtual limpio
+> en vez de sobre el Python global.
+
 - `FakeEmbedder` — vectores deterministas por hash, para probar `chunker` → `chroma_store` sin `sentence-transformers`.
 - `FakeLLM` / dobles de `Groq` (interceptando `sys.modules` o sustituyendo la clase `Groq` con `monkeypatch`) — para probar `qa.py` y `groq_client.py` sin llamar a la API real.
 - El parser se prueba contra PDFs generados al vuelo con `fpdf2`, no contra ficheros fijos en el repo.
@@ -277,7 +321,19 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 
 ## Limitaciones conocidas
 
-- Sin Comparador multi-paper todavía — llega en el Sprint 4 (ver [Roadmap](#roadmap)).
+- **Agrupar los 9 campos en 3 llamadas cuesta recuperación en los campos
+  concretos.** Se midió que agrupar no perdía cobertura, pero se midió sobre un
+  solo paper y no generaliza. Contraejemplo medido: en DROID-SLAM el informe
+  marca "código no reportado" cuando el enlace
+  (`github.com/princeton-vl/droid-slam`) está en la página 1 — el recuperador
+  no trae esa página **ni con `top_k=20`**, porque la pregunta del grupo mezcla
+  cuatro campos a la vez y el vector resultante no se parece a ninguno. La
+  misma pregunta suelta sí la encuentra. Es el coste, no medido hasta ahora, de
+  haber pasado de 9 llamadas a 3.
+- **El idioma de la respuesta no está fijado**: la misma pregunta sobre el
+  mismo paper puede salir en inglés por el CLI y en español por la API. El
+  `SYSTEM_PROMPT` no dice nada del idioma, y tocarlo movería la línea base ya
+  medida sobre el dataset dorado.
 - **El Verificador solo comprueba lo léxico**: cifras y siglas contra la página citada. No valida afirmaciones en prosa — eso es `faithfulness` de Ragas, que está montado (con nuestro propio Groq como juez) pero aún no ejecutado contra papers reales. Y cuando se ejecute, hay que leerlo sabiendo que el juez es el mismo modelo que genera la respuesta: sirve para comparar configuraciones, no como nota absoluta.
 - La evaluación existe pero está a medias: hay línea base y experimentos, falta la puntuación semántica con Ragas y el Verificador. Hoy las respuestas se puntúan por página y por palabras clave, lo que detecta una respuesta errónea pero no verifica que sea completa.
 - **La calidad del informe depende de la recuperación**: el RAG puede no traer la sección de método y el checklist lo marca como no reportado. Una ausencia puede ser del recuperador y no del paper.
@@ -298,7 +354,7 @@ Todos los tests son offline por diseño: ninguno depende de red, de una API key 
 | 2 | Agentes Extractor, Rigor y Resumen con LangGraph | Completo |
 | 3 | Agente Verificador, evals con QASPER + Ragas, CI | Completo |
 | 4 | Multi-paper y comparación de reproducibilidad | Completo (Langfuse aplazado) |
-| 5 | Guardrails (Pydantic, prompt injection), FastAPI, Docker, despliegue | Falta el despliegue |
+| 5 | Guardrails (Pydantic, prompt injection), FastAPI, Docker, despliegue | Despliegue preparado y verificado en local ([`DESPLIEGUE.md`](DESPLIEGUE.md)); falta ejecutarlo en Fly.io |
 | 6 | Fine-tuning con LoRA (opcional) | No iniciado |
 
 El alcance detallado de cada sprint, las decisiones de diseño y los bugs reales encontrados están en [`ESTADO_PROYECTO_LEIA.md`](ESTADO_PROYECTO_LEIA.md).

@@ -38,24 +38,55 @@ def _env(nombre: str, por_defecto: str = "") -> str:
 
 
 GROQ_API_KEY = _env("GROQ_API_KEY") or None
-GROQ_MODEL = _env("GROQ_MODEL", "qwen/qwen3.6-27b")
+# El valor por defecto caducó una vez (`qwen/qwen3.6-27b`, retirado por Groq
+# entre dos sesiones) y quien clonara el repo sin definir GROQ_MODEL se
+# encontraba un 404 que no menciona el modelo por ningún lado. Se apunta al
+# modelo con el que está verificado el proyecto, pero el defecto sigue siendo
+# lo primero que mirar cuando la API empiece a devolver 404 sin haber tocado
+# nada: lo externo caduca solo. `--list` de modelos vivos:
+#   python -c "from groq import Groq; print([m.id for m in Groq().models.list().data])"
+GROQ_MODEL = _env("GROQ_MODEL", "openai/gpt-oss-120b")
 
-# Esfuerzo de razonamiento por defecto del modelo. Va de la mano de GROQ_MODEL
-# y por eso vive aquí, no repartido por los agentes:
-#   - Modelo con razonamiento (Qwen): sin "none", la cadena de pensamiento
+# Esfuerzo de razonamiento del modelo. Va de la mano de GROQ_MODEL y por eso
+# vive aquí, no repartido por los agentes. Los tres casos son incompatibles
+# entre sí, y por eso no hay un valor por defecto bueno:
+#   - Qwen: hay que mandar "none". Sin él, la cadena de pensamiento
 #     (<think>...</think>) viaja dentro de message.content y acaba guardada
 #     como si fuera el dato extraído del paper.
-#   - Modelo sin razonamiento (Llama): la API devuelve 400 si se manda el
-#     parámetro siquiera, así que aquí se deja vacío.
+#   - Llama (sin razonamiento): la API devuelve 400 si se manda el parámetro
+#     siquiera, así que se deja vacío.
+#   - gpt-oss: razona siempre y NO acepta "none" -- devuelve
+#     `400: reasoning_effort must be one of low, medium, or high`. Su
+#     razonamiento viaja en un campo aparte (`message.reasoning`), no dentro
+#     del contenido, así que no contamina la extracción y se deja vacío.
+#     Lo que sí hace es gastar presupuesto de salida: ver GROQ_MAX_TOKENS.
 # Vacío o sin definir -> no se manda el parámetro (ver GroqClient.chat).
 GROQ_REASONING_EFFORT = _env("GROQ_REASONING_EFFORT") or None
 
 # Tope de tokens de salida por respuesta. Sin fijarlo, la API asume el máximo
-# del modelo (2048) y el tier gratuito rechaza la petición entera: limita a
-# 1.000 tokens de salida por minuto y mira el tamaño *esperado*, no el real.
-# No es un límite que se pueda sortear reintentando. 800 sobra para responder
-# a un campo de un paper; si algún día hiciera falta más, es una variable.
-GROQ_MAX_TOKENS = int(_env("GROQ_MAX_TOKENS", "800"))
+# del modelo y el tier gratuito rechaza la petición entera: mira el tamaño
+# *esperado*, no el real. No es un límite que se pueda sortear reintentando.
+#
+# Estuvo en 800, medido con un modelo que no razonaba. Con uno que sí
+# (gpt-oss-120b) ese número dejó `--analyze` inservible, y de la peor manera:
+# los tokens de razonamiento cuentan contra este tope, así que el modelo se
+# quedaba sin presupuesto ANTES de emitir el JSON, devolvía una generación
+# vacía y la API respondía `400 json_validate_failed`. El error no menciona
+# los tokens por ningún lado -- habla de JSON, y uno se va a mirar el prompt.
+#
+# Medido sobre el paper de pruebas, por grupo del Extractor:
+#   planteamiento     232 tokens      reproducibilidad  516-636 tokens
+#   experimentos      1.196-1.544 tokens   <- el que reventaba
+# Con 800, el grupo `experimentos` falla 2 de 2 intentos; con 2.000, los tres
+# grupos pasan 6 de 6. El margen sobre 1.544 es deliberado: el gasto depende
+# del paper, y quedarse corto no degrada la respuesta, la anula entera.
+GROQ_MAX_TOKENS = int(_env("GROQ_MAX_TOKENS", "2000"))
+
+# Contraseña de acceso a la interfaz web. Vacía = interfaz abierta, que es lo
+# que se quiere en local. Solo se define al desplegar en una URL pública, donde
+# GROQ_API_KEY vive en el servidor y cualquiera que llegue gastaría tu cuota.
+# Ver src/security/access.py.
+ACCESS_PASSWORD = _env("LEIA_ACCESS_PASSWORD") or None
 
 # Raíz del proyecto: src/config.py -> src/ -> raíz
 PROJECT_ROOT = Path(__file__).resolve().parent.parent

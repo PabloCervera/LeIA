@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from src.agents.evidence import supporting_pages
 from src.agents.schemas import model_for_fields
+from src.llm.groq_client import GroqJSONValidationError
 from src.rag.qa import Answer, answer_question, is_refusal
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
@@ -227,14 +228,28 @@ def _extract_group(
     páginas se calculan sobre ese texto, no sobre la respuesta entera. Así un
     dato de la página 7 no hereda la cita de otro de la 5.
     """
-    answer = answer_question(
-        _group_question(group),
-        paper_id=paper_id,
-        store=store,
-        llm=llm,
-        system_prompt=_GROUP_PROMPT,
-        json_mode=True,
-    )
+    try:
+        answer = answer_question(
+            _group_question(group),
+            paper_id=paper_id,
+            store=store,
+            llm=llm,
+            system_prompt=_GROUP_PROMPT,
+            json_mode=True,
+        )
+    except GroqJSONValidationError:
+        # La API rechazó la respuesta por no ser JSON válido. Es el mismo
+        # fallo que `parse_group` devolviendo None -- formato roto en ESTE
+        # grupo -- solo que detectado por el proveedor antes que por nosotros,
+        # así que se trata igual: se anota y se siguen los otros dos grupos.
+        #
+        # Antes subía como GroqAPIError y abortaba el informe entero: un solo
+        # grupo que se pasara de presupuesto dejaba sin análisis a un paper
+        # cuyos otros seis campos se habrían extraído sin problema. Cualquier
+        # otro error de la API sigue propagándose a propósito: un 401 o un
+        # 429 agotado afectan a las tres llamadas, y convertirlos en "este
+        # paper no reporta nada" sería el fallo silencioso de siempre.
+        return {campo: None for campo in group.fields}, False
 
     trozos = parse_group(answer.answer, group.fields, group.name)
     # `None` es fallo de validación. Sin fuentes no hubo ni llamada al modelo
