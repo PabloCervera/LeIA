@@ -205,6 +205,18 @@ def test_load_all_also_reaches_the_generated_datasets_in_subfolders() -> None:
     assert any(pid.startswith("qasper-") for pid in paper_ids)
 
 
+# El PDF NO está en el repositorio: es un paper de ICCV 2023 con copyright de sus
+# autores, y redistribuirlo en un repositorio público no es nuestra decisión. Se
+# retiró del árbol y de todo el historial antes de publicarlo. Para ejecutar este
+# test, descárgalo y guárdalo en la raíz con el nombre `prueba.pdf` (está en
+# .gitignore, así que no se versiona por error):
+#   https://openaccess.thecvf.com/content/ICCV2023/papers/Rodriguez-Puigvert_LightDepth_Single-View_Depth_Self-Supervision_from_Illumination_Decline_ICCV_2023_paper.pdf
+# Sin él, el test se omite: en CI pierde esta cobertura, y localmente se nota
+# porque aparece como `skipped` en el resumen.
+@pytest.mark.skipif(
+    not PAPER_PDF.exists(),
+    reason="falta prueba.pdf (el paper de LightDepth, no incluido por su copyright): ver el comentario sobre este test",
+)
 def test_every_keyword_really_appears_in_the_page_the_dataset_claims() -> None:
     """Contrasta la anotación a mano contra el PDF de verdad.
 
@@ -212,8 +224,8 @@ def test_every_keyword_really_appears_in_the_page_the_dataset_claims() -> None:
     escriba la página equivocada o una palabra clave que no está donde dice.
     Un dataset dorado mal anotado no rompe nada, solo mide mal para siempre.
 
-    Sigue siendo offline y determinista: lee `prueba.pdf`, que está en el
-    repositorio, sin red ni API.
+    Sigue siendo offline y determinista: lee `prueba.pdf` en local, sin red ni
+    API. El PDF no se versiona (ver el comentario sobre este test).
     """
     paper = SimplePDFParser().parse(PAPER_PDF, "prueba")
     pages = {page.page_number: page.text.lower() for page in paper.page_list}

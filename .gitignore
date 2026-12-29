@@ -222,3 +222,7 @@ data/
 
 # Instrucciones locales para Claude Code (contiene notas de trabajo propias)
 CLAUDE.md
+
+# Paper de LightDepth (ICCV 2023) usado por un test: tiene copyright de sus autores
+# y no se redistribuye. Ver test/test_evals_dataset.py para descargarlo.
+prueba.pdf

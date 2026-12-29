@@ -1586,3 +1586,20 @@ cierto solo para un campo; "fijar el idioma" resolvía un problema que casi no
 existía y creaba otro. Medir antes de arreglar evitó empeorar el sistema dos
 veces seguidas, y la medida original del Sprint 4 (agrupar no cuesta nada) era
 correcta pero se tomó sobre un solo paper.
+
+### 16.6 Antes de publicar el repositorio (2026-12-29)
+
+Auditoría del historial completo antes de hacerlo público. **Limpio:** ninguna
+clave real (solo marcadores como `gsk_...`) y `.env` nunca versionado.
+
+Se retiró, de todos los commits y no solo del último:
+
+- **`prueba.pdf`**, el paper de LightDepth (ICCV 2023), que tiene copyright de
+  sus autores. Ahora está en `.gitignore`. El test que lo lee
+  (`test_every_keyword_really_appears_in_the_page_the_dataset_claims`) se omite
+  si falta, con las instrucciones para descargarlo en un comentario. Coste
+  asumido: **en CI pierde esa cobertura** (es el único test que caza errores de
+  anotación humana del dataset dorado, así que conviene ejecutarlo en local).
+- **Los correos personales de autoría**, sustituidos por el correo anónimo de
+  GitHub. Las fechas y los mensajes de los commits se conservan; los
+  identificadores de commit cambian.
