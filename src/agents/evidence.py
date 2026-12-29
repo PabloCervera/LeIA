@@ -112,8 +112,65 @@ def _variants(token: str) -> set[str]:
         variantes.add(minusculas.replace(",", "."))
     if "." in minusculas:
         variantes.add(minusculas.replace(".", ","))
+    variantes |= _variantes_de_millares(minusculas)
     return variantes
 
+
+# Un entero con separador de millares ("1,000", "40.000") y uno sin él ("1000").
+# El primer grupo no empieza por cero: "0.001" es un decimal, no un millar.
+_CON_MILLARES = re.compile(r"^[1-9]\d{0,2}(?:[.,]\d{3})+$")
+_SIN_MILLARES = re.compile(r"^[1-9]\d{3,}$")
+
+
+def _variantes_de_millares(token: str) -> set[str]:
+    """Las formas de escribir el mismo entero con y sin separador de millares.
+
+    Visto de verdad en Gaussian Pancakes: el paper dice "1000 iterations", el
+    modelo escribió "1,000", y el Verificador -- que solo conocía el cambio de
+    coma por punto -- lo acusó de inventado. Un falso positivo que ya existía
+    antes de endurecer nada.
+
+    Es ambiguo a propósito ("4.375" puede ser un decimal) y se resuelve del lado
+    seguro: solo se añade la forma sin separador, y no se contemplan ceros a la
+    izquierda. Que "4.375" también case con "4375" es un coste pequeño frente a
+    acusar de inventado un dato correcto.
+    """
+    if _CON_MILLARES.match(token):
+        return {re.sub(r"[.,]", "", token)}
+    if _SIN_MILLARES.match(token):
+        return {f"{int(token):,}", f"{int(token):,}".replace(",", ".")}
+    return set()
+
+
+# Millares con espacio, tipografía francesa o de PDF: "40 000", "7 200".
+_MILLARES_CON_ESPACIO = re.compile(r"(?<![\d.,])(\d{2,3})(?:[ \u00a0\u202f](\d{3}))+(?![\d])(?![.,]\d)")
+
+
+def normaliza_millares(texto: str) -> str:
+    """Une los millares escritos con espacio: "40 000" pasa a "40000".
+
+    Sin esto, "40 000 puntos clave" se partía en "40" y "000", y "000" se
+    comprobaba como si fuera una cifra: el Verificador marcaba como dudoso un
+    dato que el paper tenía escrito "40,000". Solo se aplica a la afirmación que
+    se va a verificar, no al texto del paper.
+    """
+    def unir(coincidencia: re.Match) -> str:
+        return re.sub(r"[ \u00a0\u202f]", "", coincidencia.group(0))
+    return _MILLARES_CON_ESPACIO.sub(unir, texto)
+
+
+def sigla_followed_by_number(sigla: str, source_text: str) -> bool:
+    """True si en el paper la sigla va seguida de alguna cifra, en prosa.
+
+    Sirve para decidir si tiene sentido comprobar un par sigla-cifra. Una métrica
+    que solo vive en tablas ("MAE" en la cabecera, los valores en otra fila) nunca
+    va seguida de su cifra, y ahí no hay nada con lo que contrastar: dar el par
+    por dudoso sería acusar de dudoso un dato correcto por cómo salió la tabla
+    del PDF. Medido: 4 de los 6 avisos dudosos sobre 51 afirmaciones correctas
+    eran de tablas.
+    """
+    patron = rf"{re.escape(sigla)}[^\d]{{0,{_HUECO_SIGLA_CIFRA}}}\d"
+    return re.search(patron, source_text, re.IGNORECASE) is not None
 
 def appears_in(token: str, source_text: str) -> bool:
     """True si el token, en alguna de sus formas, está en el texto fuente."""
@@ -172,3 +229,90 @@ def _drop_ubiquitous(tokens: list[str], text_by_page: dict[int, str]) -> list[st
         for token in tokens
         if not all(appears_in(token, texto) for texto in text_by_page.values())
     ]
+
+
+# --- comprobación estricta de cifras, para el Verificador ---------------------
+#
+# `extract_checkable` y `appears_in` sirven para CITAR páginas: ahí un token
+# corto o una coincidencia por subcadena es ruido tolerable, porque lo peor que
+# pasa es citar una página de más. Para VERIFICAR, en cambio, son demasiado
+# laxos. Reproducido contra el Verificador (los tres casos eran `verificado`):
+#
+#   "64 épocas, batch 32, RTX 3090"  frente a  "20 epochs, batch 8, RTX 3090"
+#       -> `64` y `32` tienen menos de 3 caracteres y se ignoraban sin avisar.
+#   "Accuracy 0.95 con 100 épocas"   frente a  "learning rate 10.952, 1000 images"
+#       -> `0.95` "aparece" dentro de `10.952` y `100` dentro de `1000`.
+#   "MAE 2.59 y RMSE 3.72"           frente a  "MAE 3.72, RMSE 2.59"
+#       -> cada cifra está en el paper, pero con la métrica cambiada.
+
+# Entero de una o dos cifras que va solo: ni dentro de una palabra ("F1", "1e-4"),
+# ni parte de un decimal ("4.37"). Son los que `MIN_TOKEN_LENGTH` descartaba.
+_ENTERO_CORTO = re.compile(r"(?<![\w.,])(?<![eE]-)\d{1,2}(?!\w)(?![.,]\d)")
+
+# Una sigla seguida de una cifra: "MAE 4.37", "RTX 3090", "SSIM: 0.93". Solo con
+# siglas porque son lo único que sobrevive a que el paper esté en inglés y la
+# respuesta en castellano ("épocas" no está en el paper; "MAE" sí).
+_PAR_SIGLA_CIFRA = re.compile(
+    r"(?<![\w])([A-Z][A-Za-z]*\d*[A-Z0-9][A-Za-z0-9-]*)[\s:=≈~(]{1,3}(\d+(?:[.,]\d+)*)(?![\w])"
+)
+
+# Cuánto texto puede haber entre una sigla y su cifra en el paper ("MAE ↓ 4.37",
+# "MAE of 4.37"). Sin cifras de por medio: es lo que impide dar por buena una
+# métrica con el valor de la de al lado ("MAE 3.72, RMSE 2.59").
+_HUECO_SIGLA_CIFRA = 14
+
+
+def extract_short_numbers(texto: str) -> tuple[str, ...]:
+    """Enteros de una o dos cifras que van solos, sin repetir."""
+    vistos: list[str] = []
+    for encontrado in _ENTERO_CORTO.findall(texto):
+        if encontrado not in vistos:
+            vistos.append(encontrado)
+    return tuple(vistos)
+
+
+def _patron_cifra_exacta(token: str) -> str:
+    """Expresión regular de una cifra como número completo, en cualquiera de sus
+    formas de escribirla ("7,200" y "7.200"): ni pegada a otros dígitos por un
+    lado ni continuándose en un decimal por el otro."""
+    variantes = "|".join(re.escape(v) for v in sorted(_variants(token)))
+    return rf"(?<!\d)(?<!\d[.,])(?:{variantes})(?!\d)(?![.,]\d)"
+
+
+def appears_exactly(token: str, source_text: str) -> bool:
+    """True si la cifra figura en el texto como número completo.
+
+    `appears_in` busca subcadenas: `0.95` aparece en `10.952` y `100` en `1000`.
+    Esta no. Las cifras pegadas por la extracción del PDF (`3.722.59`, que son
+    3.72 y 2.59) tampoco cuentan aquí, y a propósito: es lo que `appears_in`
+    cubre, y el Verificador las marca como dudosas en vez de darlas por buenas.
+    """
+    return re.search(_patron_cifra_exacta(token), source_text, re.IGNORECASE) is not None
+
+
+def sigla_cifra_pairs(texto: str) -> tuple[tuple[str, str], ...]:
+    """Pares (sigla, cifra) de una afirmación: "MAE 4.37" -> ("MAE", "4.37")."""
+    pares: list[tuple[str, str]] = []
+    for sigla, cifra in _PAR_SIGLA_CIFRA.findall(texto):
+        sigla_limpia = sigla.strip(".,;:")
+        if sigla_limpia.upper() in _RUIDO or len(sigla_limpia) < MIN_TOKEN_LENGTH:
+            continue
+        if (sigla_limpia, cifra) not in pares:
+            pares.append((sigla_limpia, cifra))
+    return tuple(pares)
+
+
+def pair_confirmed(sigla: str, cifra: str, source_text: str) -> bool:
+    """True si en el paper la sigla va seguida de esa cifra, sin otras cifras de
+    por medio.
+
+    Solo en ese orden (sigla y luego cifra). El contrario -- cifra y luego
+    sigla -- confirmaría un intercambio: en "MAE 3.72, RMSE 2.59" la cifra 3.72
+    va seguida de RMSE, y daría por buena la afirmación "RMSE 3.72".
+
+    Falla con las tablas, donde los nombres están en una fila y los valores en
+    otra: ahí no se puede confirmar, y por eso un par sin confirmar es `dudoso`
+    y no `sospechoso`.
+    """
+    patron = rf"{re.escape(sigla)}[^\d]{{0,{_HUECO_SIGLA_CIFRA}}}{_patron_cifra_exacta(cifra)}"
+    return re.search(patron, source_text, re.IGNORECASE) is not None

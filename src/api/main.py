@@ -8,11 +8,14 @@ import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Security, UploadFile
+from fastapi.responses import JSONResponse
+from fastapi.security import APIKeyHeader
 
 from src.agents.comparator import compare
 from src.agents.rigor import ChecklistStatus
-from src.analysis_store import NotAnalyzedError, load_extraction
+from src import config
+from src.analysis_store import NotAnalyzedError, delete_extraction, load_extraction
 from src.api.models import (
     AnalysisOut,
     AnswerOut,
@@ -22,6 +25,7 @@ from src.api.models import (
     CompareIn,
     ComparisonOut,
     CriterionRowOut,
+    DeleteOut,
     ErrorOut,
     HealthOut,
     IngestOut,
@@ -36,8 +40,10 @@ from src.embeddings.embedder import SentenceTransformerEmbedder
 from src.ingest.parser import ParserError
 from src.ingest_cli import slugify
 from src.llm.groq_client import GroqAPIError, GroqClient, GroqNotConfiguredError
+from src.paper_ids import InvalidPaperIdError, validate_paper_id
 from src.pipeline import analyze_paper, ingest_pdf, scan_paper_for_injection
 from src.rag.qa import answer_question, is_refusal
+from src.security.access import is_access_granted
 from src.vectorstore.chroma_store import ChromaStore
 
 DESCRIPCION = """
@@ -62,13 +68,60 @@ async def lifespan(app: FastAPI):
     yield
 
 
+# Rutas que se pueden llamar sin clave. Solo /health: los orquestadores (Docker
+# Compose, Fly, Kubernetes) la consultan sin credenciales, y no gasta cuota.
+RUTAS_ABIERTAS = frozenset({"/health"})
+
+_cabecera_clave = APIKeyHeader(
+    name="X-API-Key",
+    auto_error=False,
+    description="Clave de la API. Solo se exige si el servidor define LEIA_API_KEY.",
+)
+
+
+def require_api_key(request: Request, clave: str | None = Security(_cabecera_clave)) -> None:
+    """Corta con 401 si el servidor exige clave y la petición no trae la buena.
+
+    Es una dependencia de TODA la aplicación y no un decorador por ruta, y es lo
+    importante: así un endpoint nuevo nace protegido, en vez de depender de que
+    alguien se acuerde de añadírselo. La excepción son las rutas de
+    `RUTAS_ABIERTAS`, que se nombran, no se descubren por omisión.
+
+    La contraseña de la interfaz (LEIA_ACCESS_PASSWORD) no protegía esto: son dos
+    servicios en dos puertos y la API gasta la misma cuota de Groq. Sin
+    `LEIA_API_KEY` la API queda abierta, que es lo que se quiere en local.
+    """
+    if request.url.path in RUTAS_ABIERTAS:
+        return
+    if not is_access_granted(config.API_KEY, clave):
+        raise HTTPException(
+            status_code=401,
+            detail="Falta la clave de la API o no es válida (cabecera X-API-Key).",
+            headers={"WWW-Authenticate": "ApiKey"},
+        )
+
+
 app = FastAPI(
     title="LeIA",
     description=DESCRIPCION,
-    version="0.5.0",
+    version="0.6.0",
     lifespan=lifespan,
-    responses={500: {"model": ErrorOut}},
+    dependencies=[Depends(require_api_key)],
+    responses={401: {"model": ErrorOut}, 500: {"model": ErrorOut}},
 )
+
+
+def _validar_id(paper_id: str) -> str:
+    """422 si el identificador no es válido (ver src/paper_ids.py).
+
+    Se valida a mano y no con `pattern=` en el parámetro: la expresión usa una
+    anticipación negativa (para excluir "..") que el motor de expresiones de
+    Pydantic no admite.
+    """
+    try:
+        return validate_paper_id(paper_id)
+    except InvalidPaperIdError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 def get_store(request: Request) -> ChromaStore:
@@ -117,7 +170,7 @@ def _is_analyzed(paper_id: str, store: ChromaStore) -> bool:
         guardada = load_extraction(paper_id)
     except NotAnalyzedError:
         return False
-    return not guardada.is_stale(store.count(paper_id))
+    return not guardada.is_stale(store.count(paper_id), store.fingerprint(paper_id))
 
 
 @app.post(
@@ -175,7 +228,12 @@ def ask(
         question=respuesta.question,
         answer=respuesta.answer,
         sources=[
-            SourceOut(paper_id=fuente.paper_id, page=fuente.page, snippet=fuente.snippet)
+            SourceOut(
+                paper_id=fuente.paper_id,
+                page=fuente.page,
+                snippet=fuente.snippet,
+                cited=fuente.cited,
+            )
             for fuente in respuesta.sources
         ],
         is_refusal=is_refusal(respuesta.answer),
@@ -192,6 +250,38 @@ def ask(
 # es una invitación a llenar el disco: es la primera superficie del proyecto
 # donde el tamaño de la entrada lo elige quien llama y no quien opera.
 MAX_PDF_BYTES = 30 * 1024 * 1024
+
+# Lo que ocupa de más una subida multipart (cabeceras de las partes, el campo
+# `paper_id`...) sobre el PDF en sí.
+_MARGEN_MULTIPART = 1024 * 1024
+
+
+@app.middleware("http")
+async def limitar_subida(request: Request, call_next):
+    """Rechaza una subida enorme por su cabecera Content-Length, antes de leerla.
+
+    FastAPI parsea el formulario ANTES de llamar al endpoint, así que la
+    comprobación de tamaño de `upload_paper` llegaba tarde: el fichero ya estaba
+    recibido. Con Content-Length se corta sin leer el cuerpo. Quien no la envíe
+    (transferencia por trozos) sigue pasando por la lectura acotada del endpoint.
+
+    La clave de la API se comprueba aquí también: un cuerpo enorme sin clave no
+    debe ni empezar a recibirse.
+    """
+    if request.method == "POST" and request.url.path == "/papers":
+        if config.API_KEY and not is_access_granted(config.API_KEY, request.headers.get("x-api-key")):
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Falta la clave de la API o no es válida (cabecera X-API-Key)."},
+                headers={"WWW-Authenticate": "ApiKey"},
+            )
+        declarado = request.headers.get("content-length", "")
+        if declarado.isdigit() and int(declarado) > MAX_PDF_BYTES + _MARGEN_MULTIPART:
+            return JSONResponse(
+                status_code=413,
+                content={"detail": f"El PDF supera el máximo de {MAX_PDF_BYTES // (1024 * 1024)} MB."},
+            )
+    return await call_next(request)
 
 
 @app.post(
@@ -214,16 +304,23 @@ def upload_paper(
     Reingestar con un `paper_id` que ya existe reemplaza sus fragmentos en vez
     de duplicarlos: los identificadores de chunk son deterministas.
     """
-    contenido = file.file.read()
-    if len(contenido) > MAX_PDF_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail=f"El PDF supera el máximo de {MAX_PDF_BYTES // (1024 * 1024)} MB.",
-        )
+    # Se lee a trozos y se corta en cuanto se pasa del tope: leerlo entero y
+    # comprobar el tamaño después dejaba que un fichero enorme ocupara memoria
+    # antes de rechazarse. (La subida completa que recibe Starlette antes de
+    # llegar aquí la acota el middleware de abajo, por la cabecera Content-Length.)
+    trozos = bytearray()
+    while bloque := file.file.read(1024 * 1024):
+        trozos.extend(bloque)
+        if len(trozos) > MAX_PDF_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"El PDF supera el máximo de {MAX_PDF_BYTES // (1024 * 1024)} MB.",
+            )
+    contenido = bytes(trozos)
     if not contenido:
         raise HTTPException(status_code=422, detail="El fichero está vacío.")
 
-    resuelto = paper_id or slugify(Path(file.filename or "paper").stem)
+    resuelto = _validar_id(paper_id or slugify(Path(file.filename or "paper").stem))
 
     # Se escribe a disco porque el parser trabaja sobre una ruta. El fichero
     # temporal se borra siempre, también si el parseo falla.
@@ -273,6 +370,7 @@ def analyze(
     añade estado, identificadores de trabajo y limpieza para un problema que a
     esta escala no aprieta. Queda anotado por si el uso lo pide.
     """
+    _validar_id(paper_id)
     require_paper(paper_id, store)
 
     try:
@@ -313,6 +411,7 @@ def analyze(
                 pages=list(claim.pages),
                 justification=claim.justification,
                 unsupported=list(claim.unsupported),
+                doubtful=list(claim.doubtful),
             )
             for claim in (verification.claims if verification else [])
         ],
@@ -355,7 +454,7 @@ def compare_papers(
                 ),
             ) from error
 
-        if guardada.is_stale(store.count(paper_id)):
+        if guardada.is_stale(store.count(paper_id), store.fingerprint(paper_id)):
             raise HTTPException(
                 status_code=409,
                 detail=(
@@ -404,7 +503,7 @@ def _sourced_out(item) -> SourcedItemOut | None:
     """Convierte un SourcedItem interno al modelo de salida, o None si falta."""
     if item is None:
         return None
-    return SourcedItemOut(value=item.value, pages=list(item.pages))
+    return SourcedItemOut(value=item.value, pages=list(item.pages), estado=item.estado)
 
 
 def _finding_out(hallazgo) -> InjectionFindingOut:
@@ -457,6 +556,7 @@ def list_papers(store: ChromaStore = Depends(get_store)) -> list[PaperSummaryOut
 )
 def get_paper(paper_id: str, store: ChromaStore = Depends(get_store)) -> PaperDetailOut:
     """Ficha de un paper: lo indexado, si está analizado y si es de fiar."""
+    _validar_id(paper_id)
     require_paper(paper_id, store)
 
     resumen = next((p for p in store.list_papers() if p.paper_id == paper_id), None)
@@ -472,3 +572,28 @@ def get_paper(paper_id: str, store: ChromaStore = Depends(get_store)) -> PaperDe
             for h in scan_paper_for_injection(paper_id, store)
         ],
     )
+
+
+@app.delete(
+    "/papers/{paper_id}",
+    response_model=DeleteOut,
+    responses={404: {"model": ErrorOut}, 422: {"model": ErrorOut}},
+    tags=["biblioteca"],
+)
+def delete_paper(paper_id: str, store: ChromaStore = Depends(get_store)) -> DeleteOut:
+    """Borra un paper de la biblioteca: sus fragmentos Y su extracción guardada.
+
+    Las dos cosas, porque dejar la extracción haría que un paper borrado siguiera
+    apareciendo en `--compare` con datos de un documento que ya no está.
+
+    No se puede deshacer: para recuperarlo hay que volver a subir el PDF.
+    """
+    _validar_id(paper_id)
+    require_paper(paper_id, store)
+
+    return DeleteOut(
+        paper_id=paper_id,
+        chunks_deleted=store.delete_paper(paper_id),
+        extraction_deleted=delete_extraction(paper_id),
+    )
+

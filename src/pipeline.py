@@ -2,10 +2,9 @@
 devuelven datos en vez de imprimirlos, para que una interfaz gráfica pueda
 pintarlos a su manera.
 
-NOTA: `ingest_cli.py` tiene por ahora su propia copia de estas dos secuencias,
-por decisión consciente de no tocar código que ya funciona y está commiteado.
-Son unas seis líneas por operación. Si alguna cambia, hay que cambiarla en los
-dos sitios -- y ese es exactamente el momento de unificarlas.
+Es el único sitio donde viven estas secuencias: el CLI, la interfaz y la API las
+llaman. Hubo una copia en `ingest_cli.py`, que se unificó aquí cuando hubo que
+cambiar la reingesta y el guardado de la huella en las dos a la vez.
 """
 from __future__ import annotations
 
@@ -16,6 +15,7 @@ from src.agents.orchestrator import run as run_agents
 from src.analysis_store import save_extraction
 from src.ingest.chunker import Chunker
 from src.ingest.parser import Paper, SimplePDFParser
+from src.paper_ids import validate_paper_id
 from src.security.injection import InjectionFinding, scan_pages
 from src.vectorstore.chroma_store import ChromaStore
 
@@ -44,9 +44,14 @@ def ingest_pdf(pdf_path: Path, paper_id: str, store: ChromaStore) -> IngestResul
     embeddings, y una interfaz web que lo rehiciera en cada interacción sería
     inusable.
     """
+    # Antes de tocar nada: el identificador acaba formando una ruta (ver
+    # paper_ids.py), y lo usan por igual el CLI, la interfaz y la API.
+    validate_paper_id(paper_id)
     paper = SimplePDFParser().parse(pdf_path, paper_id)
     chunks = Chunker().split(paper)
-    indexed = store.add_chunks(chunks, paper_title=paper.title)
+    # replace_paper y no add_chunks: reingestar un PDF cambiado no debe dejar
+    # fragmentos de la versión anterior (ver ChromaStore.replace_paper).
+    indexed = store.replace_paper(paper_id, chunks, paper_title=paper.title)
 
     # Se revisa el texto parseado, no los chunks: el troceo puede partir una
     # inyección en dos y dejarla sin reconocer por ninguna de las dos mitades.
@@ -79,6 +84,10 @@ def analyze_paper(paper_id: str, store: ChromaStore, llm) -> dict:
 
     extraction = final_state.get("extraction")
     if extraction is not None:
-        save_extraction(extraction, chunk_count=store.count(paper_id))
+        save_extraction(
+            extraction,
+            chunk_count=store.count(paper_id),
+            fingerprint=store.fingerprint(paper_id),
+        )
 
     return final_state

@@ -97,6 +97,12 @@ class SourceOut(BaseModel):
     paper_id: str
     page: int
     snippet: str
+    cited: bool = Field(
+        default=True,
+        description="True si la respuesta se apoya en este fragmento (el modelo lo "
+        "citó o contiene una cifra de la respuesta). False: se recuperó y se le "
+        "dio al modelo, pero la respuesta no lo usa.",
+    )
 
 
 class UsageOut(BaseModel):
@@ -128,6 +134,16 @@ class AnswerOut(BaseModel):
     usage: UsageOut
 
 
+class DeleteOut(BaseModel):
+    """Lo que se borró al quitar un paper de la biblioteca."""
+
+    paper_id: str
+    chunks_deleted: int = Field(description="Fragmentos que se eliminaron del índice.")
+    extraction_deleted: bool = Field(
+        description="Si había una extracción guardada (de un --analyze previo) y se borró."
+    )
+
+
 class IngestOut(BaseModel):
     """Resultado de subir un PDF a la biblioteca."""
 
@@ -149,6 +165,11 @@ class SourcedItemOut(BaseModel):
         description="Todas las páginas cuyo texto contiene de verdad el dato, "
         "no solo la del fragmento más relevante."
     )
+    estado: str = Field(
+        default="reportado",
+        description="reportado | negado. `negado` significa que el paper dice "
+        "expresamente que no lo hace o no lo tiene; `value` es lo que dice.",
+    )
 
 
 class ChecklistItemOut(BaseModel):
@@ -164,12 +185,17 @@ class ClaimVerificationOut(BaseModel):
     """Contraste de un dato extraído contra el texto del paper."""
 
     item: str
-    status: str = Field(description="verificado | sospechoso | no_verificable")
+    status: str = Field(description="verificado | dudoso | sospechoso | no_verificable")
     pages: list[int] = Field(default_factory=list)
     justification: str
     unsupported: list[str] = Field(
         default_factory=list,
         description="Cifras o siglas del dato que no aparecen en el paper.",
+    )
+    doubtful: list[str] = Field(
+        default_factory=list,
+        description="Cifras que aparecen en el paper pero que no se pudieron "
+        "confirmar (solo dentro de otra cifra, o sin su métrica al lado).",
     )
 
 

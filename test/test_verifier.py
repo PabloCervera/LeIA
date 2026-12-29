@@ -140,7 +140,13 @@ def test_numbers_run_together_in_a_pdf_table_are_still_found() -> None:
 
     resultado = verify_claim("metrics", item("El MAE con TTR es 3.72."), tabla)
 
-    assert resultado.status == VerificationStatus.VERIFICADO
+    # Dudoso y no verificado: "3.72" solo aparece dentro de "3.722.59", y desde
+    # que el Verificador exige la cifra completa no puede darla por confirmada.
+    # Pero tampoco sospechoso: la cifra SÍ está, el PDF la pegó. Acusar de
+    # inventado un dato correcto es el fallo que este test protege.
+    assert resultado.status == VerificationStatus.DUDOSO
+    assert resultado.status != VerificationStatus.SOSPECHOSO
+    assert resultado.unsupported == ()
 
 
 def test_the_comparison_against_the_paper_is_case_insensitive() -> None:
@@ -254,3 +260,117 @@ def test_a_claim_verification_keeps_what_is_missing_for_the_report() -> None:
 
     assert verificacion.unsupported == ("9.99",)
     assert verificacion.page == 6
+
+
+# --- cifras que el Verificador dejaba pasar --------------------------------------
+#
+# Los tres casos se reprodujeron contra el código anterior, y los tres salían
+# `verificado`. Ver evidence.py ("comprobación estricta de cifras").
+
+
+def estado(valor: str, paper: str) -> VerificationStatus:
+    return verify_claim("hyperparameters", item(valor), paper).status
+
+
+def test_short_numbers_that_are_not_in_the_paper_are_no_longer_ignored() -> None:
+    """"64 épocas, batch 32" frente a "20 epochs, batch 8": los dos números
+    tienen menos de 3 caracteres y se ignoraban; lo único que se comprobaba era
+    la GPU, que sí estaba."""
+    resultado = verify_claim(
+        "hyperparameters",
+        item("64 épocas, batch 32, RTX 3090"),
+        "We train for 20 epochs with batch 8 on an RTX 3090.",
+    )
+
+    assert resultado.status == VerificationStatus.DUDOSO
+    assert any("64" in d for d in resultado.doubtful)
+    assert any("32" in d for d in resultado.doubtful)
+
+
+def test_the_count_of_checked_figures_includes_the_short_ones() -> None:
+    """Decía "Las 2 cifras y siglas del dato están en el paper" sobre un dato con
+    cuatro: callaba lo que no comprobaba."""
+    resultado = verify_claim(
+        "hyperparameters",
+        item("20 épocas, batch 8, RTX 3090"),
+        "We train for 20 epochs with batch 8 on an RTX 3090.",
+    )
+
+    assert resultado.status == VerificationStatus.VERIFICADO
+    assert "4 cifras y siglas" in resultado.justification
+
+
+def test_a_figure_that_only_appears_inside_a_longer_one_is_doubtful() -> None:
+    """"0.95" aparecía "dentro" de "10.952" y "100" dentro de "1000"."""
+    resultado = verify_claim(
+        "metrics", item("Accuracy 0.95 con 100 épocas"), "We use learning rate 10.952 and 1000 images."
+    )
+
+    assert resultado.status == VerificationStatus.DUDOSO
+    assert any("0.95" in d for d in resultado.doubtful)
+
+
+def test_a_metric_with_the_value_of_its_neighbour_is_doubtful() -> None:
+    """Cada cifra está en el paper, pero con la métrica cambiada."""
+    paper = "Results: MAE 3.72, RMSE 2.59 on the test set."
+
+    resultado = verify_claim("metrics", item("MAE 2.59 y RMSE 3.72"), paper)
+
+    assert resultado.status == VerificationStatus.DUDOSO
+    assert any("MAE 2.59" in d for d in resultado.doubtful)
+
+
+def test_the_same_metrics_in_the_right_order_are_verified() -> None:
+    """El control del caso anterior: no debe gritar cuando el dato es correcto."""
+    paper = "Results: MAE 3.72, RMSE 2.59 on the test set."
+
+    assert estado("MAE 3.72 y RMSE 2.59", paper) == VerificationStatus.VERIFICADO
+
+
+def test_a_figure_found_nowhere_is_still_suspicious_not_just_doubtful() -> None:
+    resultado = verify_claim("metrics", item("MAE 9.99"), "Results: MAE 3.72, RMSE 2.59.")
+
+    assert resultado.status == VerificationStatus.SOSPECHOSO
+    assert resultado.unsupported == ("9.99",)
+
+
+def test_suspicious_wins_over_doubtful() -> None:
+    """Si hay algo inventado y algo dudoso, lo grave manda."""
+    resultado = verify_claim("metrics", item("MAE 9.99, batch 32"), "MAE 3.72, batch 8.")
+
+    assert resultado.status == VerificationStatus.SOSPECHOSO
+
+
+def test_a_thousands_separator_is_not_a_difference() -> None:
+    """"7.200" y "7,200" son la misma cifra: no puede salir dudoso."""
+    assert estado("El split tiene 7.200 imágenes", "The split has 7,200 images.") == VerificationStatus.VERIFICADO
+
+
+def test_a_number_inside_an_acronym_is_not_a_short_number() -> None:
+    """"F1" y "U2Net" llevan una cifra, pero es parte de la sigla: extraerla
+    como número suelto acusaría de dudoso un dato que está bien."""
+    from src.agents.evidence import extract_short_numbers
+
+    assert extract_short_numbers("Reporta F1 y usa U2Net con ResNet18") == ()
+    assert estado("Reporta F1 y usa ResNet18", "We report F1 using a ResNet18 backbone.") != VerificationStatus.DUDOSO
+
+
+def test_the_exponent_of_a_learning_rate_is_not_a_short_number() -> None:
+    assert estado("learning rate 1e-4", "We use a learning rate of 1e-4.") != VerificationStatus.SOSPECHOSO
+
+
+def test_doubtful_claims_are_listed_apart_from_the_suspicious() -> None:
+    from src.agents.verifier import ClaimVerification, VerificationResult
+
+    resultado = VerificationResult(
+        paper_id="p",
+        claims=[
+            ClaimVerification("a", VerificationStatus.VERIFICADO, (1,), ""),
+            ClaimVerification("b", VerificationStatus.DUDOSO, (1,), "", doubtful=("x",)),
+            ClaimVerification("c", VerificationStatus.SOSPECHOSO, (1,), "", unsupported=("y",)),
+        ],
+    )
+
+    assert [c.item for c in resultado.doubtful] == ["b"]
+    assert [c.item for c in resultado.suspicious] == ["c"]
+    assert not resultado.is_clean

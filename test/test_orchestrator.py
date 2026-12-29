@@ -22,8 +22,8 @@ from src.vectorstore.chroma_store import RetrievedChunk
 
 EXPECTED_QUESTION_COUNT = len(GROUPS)
 
-# Respuesta por encima del umbral de _MIN_SUBSTANTIAL_LENGTH, para que los
-# ítems del checklist salgan CUMPLE y no PARCIAL.
+# Respuesta con contenido. Ya no hay umbral de longitud: el checklist decide por
+# el `estado` que declara el modelo, y el doble lo declara siempre "reportado".
 SUBSTANTIAL_ANSWER = "una respuesta lo bastante larga como para no considerarse vaga"
 
 
@@ -68,7 +68,7 @@ class FakeLLM:
         claves = re.findall(r'^- "(\w+)"$', messages[-1]["content"], flags=re.MULTILINE)
         if not claves:
             return self._answer
-        return json.dumps({campo: self._answer for campo in claves})
+        return json.dumps({campo: {"estado": "reportado", "valor": self._answer} for campo in claves})
 
 
 def store_with_content(page: int = 3) -> FakeStore:

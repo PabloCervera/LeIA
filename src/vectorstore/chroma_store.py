@@ -3,6 +3,7 @@ Envuelve Chroma, pero los embeddings se calculan siempre fuera con la
 abstracción `Embedder` y se le pasan ya hechos.
 """
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
@@ -104,6 +105,55 @@ class ChromaStore:
             ],
         )
         return len(chunks)
+
+    def replace_paper(self, paper_id: str, chunks: list[Chunk], paper_title: str = "") -> int:
+        """Indexa `chunks` como la versión actual de un paper, borrando la anterior.
+
+        `add_chunks` hace `upsert`: actualiza los fragmentos con el mismo id y no
+        borra los demás. Con ids deterministas (`paper::página::índice`), un PDF
+        que se sustituye por otro más corto dejaba los fragmentos sobrantes de la
+        versión vieja, y LeIA podía responder con texto que ya no está en el
+        documento. Reproducido: un paper de 3 páginas reemplazado por uno de 1
+        dejaba 3 fragmentos, 1 nuevo y 2 antiguos.
+
+        Se añade primero y se borra después, y no al revés: si la inserción falla
+        a medias, el paper no se queda sin ningún fragmento.
+
+        Devuelve cuántos fragmentos indexó.
+        """
+        anteriores = set(self.collection.get(where={"paper_id": paper_id})["ids"])
+        total = self.add_chunks(chunks, paper_title)
+        sobrantes = anteriores - {chunk.id for chunk in chunks}
+        if sobrantes:
+            self.collection.delete(ids=sorted(sobrantes))
+        return total
+
+    def delete_paper(self, paper_id: str) -> int:
+        """Borra todos los fragmentos de un paper y devuelve cuántos eran."""
+        ids = self.collection.get(where={"paper_id": paper_id})["ids"]
+        if ids:
+            self.collection.delete(ids=ids)
+        return len(ids)
+
+    def fingerprint(self, paper_id: str) -> str:
+        """Huella del contenido indexado de un paper ("" si no hay ninguno).
+
+        Sirve para saber si el paper cambió desde que se analizó. Contar los
+        fragmentos no basta: un PDF distinto con el mismo número de fragmentos
+        seguía pareciendo el mismo y se enseñaban datos viejos como actuales.
+        Depende del texto y de los ids, no del orden en que Chroma los devuelva.
+        """
+        encontrados = self.collection.get(where={"paper_id": paper_id}, include=["documents"])
+        pares = sorted(zip(encontrados["ids"], encontrados["documents"]))
+        if not pares:
+            return ""
+        resumen = sha256()
+        for chunk_id, texto in pares:
+            resumen.update(chunk_id.encode("utf-8"))
+            resumen.update(b"\0")
+            resumen.update(texto.encode("utf-8"))
+            resumen.update(b"\0")
+        return resumen.hexdigest()
 
     def list_papers(self) -> list[PaperSummary]:
         """Resumen de cada paper indexado, ordenado por identificador.

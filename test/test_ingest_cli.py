@@ -363,3 +363,42 @@ def test_errors_replace_is_requested_so_a_paid_answer_is_never_lost(monkeypatch)
     configurar_salida_utf8()
 
     assert salida.llamadas[0]["errors"] == "replace"
+
+
+# --- las fuentes se separan en usadas y consultadas --------------------------------
+
+
+def _fuente(pagina: int, cited: bool, paper_id: str = "p"):
+    from src.rag.qa import Source
+
+    return Source(page=pagina, snippet=f"texto de la página {pagina}", paper_id=paper_id, cited=cited)
+
+
+def test_the_sources_the_answer_uses_come_first_and_apart(capsys) -> None:
+    from src.ingest_cli import print_sources
+
+    print_sources([_fuente(3, False), _fuente(6, True), _fuente(7, False)])
+    salida = capsys.readouterr().out
+
+    assert "Fuentes:" in salida and "Otros fragmentos consultados" in salida
+    usadas, otras = salida.split("Otros fragmentos consultados")
+    assert "página 6" in usadas
+    assert "página 3" not in usadas and "página 7" not in usadas
+    assert "página 3" in otras and "página 7" in otras
+
+
+def test_when_every_source_is_used_there_is_no_second_list(capsys) -> None:
+    from src.ingest_cli import print_sources
+
+    print_sources([_fuente(1, True), _fuente(2, True)])
+
+    assert "Otros fragmentos" not in capsys.readouterr().out
+
+
+def test_sources_from_several_papers_name_their_paper(capsys) -> None:
+    from src.ingest_cli import print_sources
+
+    print_sources([_fuente(1, True, "alfa"), _fuente(2, False, "beta")])
+    salida = capsys.readouterr().out
+
+    assert "alfa" in salida and "beta" in salida

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from src.agents.extractor import ExtractionResult, SourcedItem
 from src.config import EXTRACTIONS_DIR
+from src.paper_ids import InvalidPaperIdError, validate_paper_id
 
 # Campos de ExtractionResult que guardan un solo dato, y los que guardan lista.
 _SINGLE_FIELDS = (
@@ -37,38 +38,71 @@ class NotAnalyzedError(RuntimeError):
 class StoredExtraction:
     """Una extracción guardada, con lo que hace falta para saber si sigue val.
 
-    `chunk_count` es el número de fragmentos que tenía el paper al analizarlo.
+    `fingerprint` es la huella del contenido que tenía el paper al analizarlo.
     Si hoy no coincide, el paper se reingestó y la extracción es de otra
     versión del documento: compararla sin avisar sería enseñar datos viejos
     como si fueran actuales.
+
+    Antes solo se guardaba `chunk_count`, y contar fragmentos no detecta un PDF
+    distinto con el mismo número de fragmentos. Se conserva como respaldo para
+    las extracciones guardadas antes de que existiera la huella.
     """
 
     extraction: ExtractionResult
     analyzed_at: str
     chunk_count: int
+    fingerprint: str = ""
 
-    def is_stale(self, current_chunk_count: int) -> bool:
-        """True si el paper cambió desde que se analizó."""
+    def is_stale(self, current_chunk_count: int, current_fingerprint: str = "") -> bool:
+        """True si el paper cambió desde que se analizó.
+
+        Compara la huella si hay una a cada lado; si no (extracciones antiguas,
+        o quien llama no la pasa), recurre al recuento de fragmentos.
+        """
+        if self.fingerprint and current_fingerprint:
+            return self.fingerprint != current_fingerprint
         return self.chunk_count != current_chunk_count
 
 
 def extraction_path(paper_id: str, directory: Path | None = None) -> Path:
-    """Fichero donde vive la extracción de un paper."""
+    """Fichero donde vive la extracción de un paper.
+
+    Valida el identificador aquí, que es donde se convierte en una ruta: un
+    `paper_id` como `../../fuera` apuntaría fuera de la carpeta de extracciones.
+    """
+    validate_paper_id(paper_id)
     return (directory or EXTRACTIONS_DIR) / f"{paper_id}.json"
+
+
+def delete_extraction(paper_id: str, directory: Path | None = None) -> bool:
+    """Borra la extracción guardada de un paper. True si existía."""
+    ruta = extraction_path(paper_id, directory)
+    if not ruta.exists():
+        return False
+    ruta.unlink()
+    return True
 
 
 def _item_to_dict(item: SourcedItem) -> dict:
     """Serializa un dato con sus páginas."""
-    return {"value": item.value, "pages": list(item.pages)}
+    return {"value": item.value, "pages": list(item.pages), "estado": item.estado}
 
 
 def _item_from_dict(raw: dict) -> SourcedItem:
     """Reconstruye un dato guardado."""
-    return SourcedItem(value=raw["value"], pages=tuple(raw.get("pages") or ()))
+    # Lo guardado antes de que existiera `estado` era siempre un dato reportado.
+    return SourcedItem(
+        value=raw["value"],
+        pages=tuple(raw.get("pages") or ()),
+        estado=raw.get("estado", "reportado"),
+    )
 
 
 def save_extraction(
-    extraction: ExtractionResult, chunk_count: int, directory: Path | None = None
+    extraction: ExtractionResult,
+    chunk_count: int,
+    directory: Path | None = None,
+    fingerprint: str = "",
 ) -> Path:
     """Guarda la extracción de un paper y devuelve dónde.
 
@@ -83,6 +117,7 @@ def save_extraction(
         "paper_id": extraction.paper_id,
         "analyzed_at": datetime.now().isoformat(timespec="seconds"),
         "chunk_count": chunk_count,
+        "fingerprint": fingerprint,
         "unparsed_groups": list(extraction.unparsed_groups),
         "fields": {
             campo: (_item_to_dict(getattr(extraction, campo)) if getattr(extraction, campo) else None)
@@ -105,7 +140,12 @@ def load_extraction(paper_id: str, directory: Path | None = None) -> StoredExtra
             Las dos cosas se resuelven igual —volver a ejecutar `--analyze`—
             así que no merecen excepciones distintas.
     """
-    origen = extraction_path(paper_id, directory)
+    try:
+        origen = extraction_path(paper_id, directory)
+    except InvalidPaperIdError as error:
+        # Un identificador así no puede tener extracción: es "no analizado", y
+        # `NotAnalyzedError` ya se maneja en todas partes sin traceback.
+        raise NotAnalyzedError(f"El paper '{paper_id}' no se ha analizado todavía.") from error
     if not origen.exists():
         raise NotAnalyzedError(f"El paper '{paper_id}' no se ha analizado todavía.")
 
@@ -134,4 +174,5 @@ def load_extraction(paper_id: str, directory: Path | None = None) -> StoredExtra
         ),
         analyzed_at=raw.get("analyzed_at", ""),
         chunk_count=int(raw.get("chunk_count", 0)),
+        fingerprint=str(raw.get("fingerprint", "")),
     )

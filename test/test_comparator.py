@@ -115,11 +115,32 @@ def test_a_single_paper_has_nothing_distinctive() -> None:
 
 
 def test_a_partial_criterion_does_not_count_as_met() -> None:
-    """PARCIAL no es cumplir: contarlo como tal inflaría la comparación."""
-    resultado = compare([extraction("a", dataset=item("corto")), extraction("b")])
+    """PARCIAL no es cumplir: contarlo como tal inflaría la comparación.
 
-    assert fila(resultado, "dataset").statuses["a"] == ChecklistStatus.PARCIAL
-    assert fila(resultado, "dataset").met_by == ()
+    Rigor ya no produce PARCIAL (salía de una heurística de longitud), pero el
+    valor sigue existiendo para lo ya guardado y para quien lo consuma, así que
+    se prueba sobre la fila directamente.
+    """
+    from src.agents.comparator import CriterionRow
+
+    fila_parcial = CriterionRow(
+        item="dataset",
+        statuses={"a": ChecklistStatus.PARCIAL, "b": ChecklistStatus.NO_CUMPLE},
+    )
+
+    assert fila_parcial.met_by == ()
+
+
+def test_a_negated_criterion_does_not_count_as_met() -> None:
+    """Un paper que dice que NO publica su código no lo cumple, aunque lo diga
+    con un párrafo entero."""
+    negado = item("The authors state that the code will not be released.")
+    negado.estado = "negado"
+
+    resultado = compare([extraction("a", code_availability=negado, metrics=[item("MAE")]), extraction("b")])
+
+    assert fila(resultado, "code_availability").statuses["a"] == ChecklistStatus.NO_CUMPLE
+    assert fila(resultado, "code_availability").met_by == ()
 
 
 # --- puntuación ---------------------------------------------------------------

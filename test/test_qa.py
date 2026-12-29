@@ -360,3 +360,153 @@ def test_a_refusal_phrase_late_in_a_real_answer_is_not_a_refusal() -> None:
 
     assert respuesta.lower().index("no se indica") > 120  # la mención queda fuera de la ventana
     assert not is_refusal(respuesta)
+
+
+# --- negativas que no se reconocían, y datos que se perdían ---------------------
+#
+# Reproducido: 6 negativas (en inglés y en español) salían como respuestas con
+# contenido, y una respuesta correcta con una cifra concreta salía como negativa
+# y perdía el dato. Validado además contra 121 respuestas reales guardadas: con
+# estos cambios ninguna cambia de clasificación.
+
+
+@pytest.mark.parametrize(
+    "negativa",
+    [
+        "The paper does not mention the dataset size.",
+        "There is no information about the code in the context.",
+        "The context does not contain the answer.",
+        "The authors do not specify the hardware.",
+        "It is not mentioned whether the code is released.",
+        "No hay información sobre el código en el contexto.",
+        "El artículo no indica qué hardware se usó.",
+    ],
+)
+def test_refusals_in_both_languages_are_recognised(negativa) -> None:
+    assert is_refusal(negativa)
+
+
+@pytest.mark.parametrize(
+    "respuesta",
+    [
+        "El paper usa C3VD; no se menciona el tamaño, pero el split es 7200/2888.",
+        "The paper uses C3VD. The size is not specified, but the split is 7200/2888.",
+        "El MAE es 4.37; no se indica la desviación estándar.",
+    ],
+)
+def test_an_answer_with_concrete_figures_is_not_a_refusal(respuesta) -> None:
+    """Contesta aunque diga que algo falta: tratarla como negativa perdía el dato
+    (el Extractor la descartaba, y `--ask` la mostraba como "no sé")."""
+    assert not is_refusal(respuesta)
+
+
+def test_the_instructed_refusal_stays_a_refusal_even_if_it_mentions_figures() -> None:
+    """Los dos casos reales que descubrió la validación: "No tengo suficiente
+    información… para determinar X. El texto menciona valores de 1e-4 y 0.001".
+    Es la frase que el propio prompt manda decir: es una negativa que explica por
+    qué, no una respuesta."""
+    assert is_refusal(
+        "No tengo suficiente información en el contexto proporcionado para determinar si el "
+        "marco optimiza los hiperparámetros. El texto menciona valores de 0.001 y 1000 iteraciones."
+    )
+    assert is_refusal("I don't have enough information to say. The paper reports 0.95 and 1200 samples.")
+
+
+def test_page_numbers_in_a_refusal_do_not_count_as_figures() -> None:
+    """"[Fragmento 5 – página 1]" lleva números de una o dos cifras: no es un dato."""
+    assert is_refusal("No se indica en el texto proporcionado si el código está disponible. [Fragmento 5 – página 12]")
+
+
+# --- qué fuentes usa de verdad la respuesta ------------------------------------------
+#
+# `answer_question` devolvía como fuentes TODOS los fragmentos recuperados, los
+# hubiera usado la respuesta o no: solo el 34% de los mostrados eran de una página
+# correcta (35 de 104 en el dataset dorado). Ahora se marcan los que la respuesta
+# cita o cuyas cifras contiene. Medido sobre 21 respuestas guardadas: fuentes
+# mostradas 8,0 -> 3,1, precisión de citas 38% -> 62%, sin perder ningún acierto.
+
+from src.rag.qa import cited_fragments  # noqa: E402
+
+
+def _chunks(*textos: str) -> list[RetrievedChunk]:
+    return [RetrievedChunk(text=t, paper_id="p", page=i + 1, score=0.1) for i, t in enumerate(textos)]
+
+
+def test_the_fragments_the_model_cites_in_the_text_are_marked() -> None:
+    chunks = _chunks("a", "b", "c", "d")
+
+    assert cited_fragments("Usa el dataset X【Fragmento 2‑página 5】 y el Y [Fragmento 4 - página 7].", chunks) == {2, 4}
+
+
+def test_several_fragments_in_one_mark_are_all_read() -> None:
+    assert cited_fragments("Lo dicen los Fragmentos 1, 3 y 4.", _chunks("a", "b", "c", "d")) == {1, 3, 4}
+
+
+def test_english_marks_are_read_too() -> None:
+    assert cited_fragments("See Fragment 2 and Fragments 1 and 3.", _chunks("a", "b", "c")) == {1, 2, 3}
+
+
+def test_a_cited_fragment_that_does_not_exist_is_ignored() -> None:
+    """El modelo se inventa un "Fragmento 12" con 8 fragmentos: no hay tal cosa."""
+    resultado = cited_fragments("Según el Fragmento 12 y el Fragmento 2.", _chunks("a", "b", "c"))
+
+    assert resultado == {2}
+
+
+def test_a_fragment_containing_a_figure_of_the_answer_is_used_even_if_not_cited() -> None:
+    """Un dato bien respaldado no se pierde porque el modelo olvidara etiquetarlo."""
+    chunks = _chunks("texto sin relación", "El MAE es 4.37 mm en el conjunto sintético", "otro texto")
+
+    assert cited_fragments("El error MAE es de 4.37 mm.", chunks) == {2}
+
+
+def test_page_numbers_inside_the_citation_marks_do_not_count_as_figures() -> None:
+    """"[Fragmento 1 – página 6]" lleva un 6: no es un dato de la respuesta, y
+    sin quitar las marcas cualquier fragmento con un "6" pasaría por respaldo."""
+    chunks = _chunks("tabla con 6 columnas", "texto del método", "otro")
+
+    assert cited_fragments("Usa un enfoque autosupervisado [Fragmento 2 – página 6].", chunks) == {2}
+
+
+def test_citation_and_figure_support_are_combined() -> None:
+    chunks = _chunks("método", "MAE 4.37", "relleno")
+
+    assert cited_fragments("Usa su método [Fragmento 1] y logra MAE 4.37.", chunks) == {1, 2}
+
+
+def test_if_nothing_can_be_told_all_the_fragments_are_kept() -> None:
+    """Ni cita nada ni lleva cifras: ocultar fuentes sin criterio sería peor que
+    enseñar de más. Es lo que se hacía antes."""
+    chunks = _chunks("a", "b", "c")
+
+    assert cited_fragments("Propone un enfoque novedoso sin dar más detalles.", chunks) == {1, 2, 3}
+
+
+def test_a_refusal_with_no_citation_keeps_every_fragment() -> None:
+    assert cited_fragments(NO_CONTEXT_MESSAGE, _chunks("a", "b")) == {1, 2}
+
+
+def test_answer_question_marks_which_sources_the_answer_uses() -> None:
+    store = FakeStore(make_retrieved([("contexto uno", 3), ("el MAE es 4.37 aquí", 6), ("contexto tres", 7)]))
+    llm = FakeLLM("El MAE es 4.37 [Fragmento 2 – página 6].")
+
+    respuesta = answer_question("¿Qué MAE?", "p", store, llm)
+
+    assert [(s.page, s.cited) for s in respuesta.sources] == [(3, False), (6, True), (7, False)]
+
+
+def test_every_source_is_still_returned_just_marked() -> None:
+    """No se esconde nada: se distingue. Quien quiera ver los 8, los tiene."""
+    store = FakeStore(make_retrieved([("a", 1), ("b", 2), ("c", 3)]))
+
+    respuesta = answer_question("q", "p", store, FakeLLM("Cita el Fragmento 1."))
+
+    assert len(respuesta.sources) == 3
+
+
+def test_a_source_is_cited_by_default() -> None:
+    """Para todo lo que construye `Source` sin decir nada (el Extractor, los
+    tests antiguos): el comportamiento de siempre."""
+    from src.rag.qa import Source
+
+    assert Source(page=1, snippet="x").cited is True

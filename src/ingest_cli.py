@@ -9,14 +9,12 @@ import unicodedata
 from pathlib import Path
 
 from src.agents.comparator import compare
-from src.agents.orchestrator import run as run_agents
-from src.analysis_store import NotAnalyzedError, load_extraction, save_extraction
+from src.analysis_store import NotAnalyzedError, load_extraction
 from src.embeddings.embedder import SentenceTransformerEmbedder
-from src.ingest.chunker import Chunker
-from src.ingest.parser import ParserError, SimplePDFParser
+from src.ingest.parser import ParserError
 from src.llm.groq_client import GroqClient, GroqError
 from src.rag.qa import answer_question
-from src.security.injection import scan_pages
+from src.pipeline import analyze_paper, ingest_pdf, scan_paper_for_injection
 from src.vectorstore.chroma_store import ChromaStore
 
 
@@ -34,18 +32,14 @@ def slugify(texto: str) -> str:
 
 def ingest(pdf_path: Path, paper_id: str) -> None:
     """Parsea, trocea, calcula embeddings y guarda un paper en la vector DB."""
-    paper = SimplePDFParser().parse(pdf_path, paper_id)
-    chunks = Chunker().split(paper)
-
     store = ChromaStore(embedder=SentenceTransformerEmbedder())
-    indexed = store.add_chunks(chunks, paper_title=paper.title)
+    resultado = ingest_pdf(pdf_path, paper_id, store)
 
     print(f"Ingestado como '{paper_id}'")
-    print(f"  {paper.title}")
-    print(f"  {len(paper.page_list)} páginas, {indexed} fragmentos indexados")
+    print(f"  {resultado.paper.title}")
+    print(f"  {resultado.pages} páginas, {resultado.chunks_indexed} fragmentos indexados")
 
-    hallazgos = scan_pages({pagina.page_number: pagina.text for pagina in paper.page_list})
-    print_injection_warning(hallazgos)
+    print_injection_warning(resultado.injection_findings)
 
 
 def print_injection_warning(hallazgos) -> None:
@@ -174,22 +168,33 @@ def _print_field(etiqueta: str, valor: str, paginas, ancho: int) -> None:
 def print_sources(sources) -> None:
     """Lista las fuentes de una respuesta, agrupadas por paper.
 
+    Enseña como fuentes las que la respuesta usa (las que el modelo citó o las que
+    contienen sus cifras) y, aparte y más corto, los demás fragmentos consultados.
+    Antes salían los 8 mezclados, y solo el 34% eran de una página correcta.
+
     El identificador del paper solo se enseña cuando la respuesta se apoya en
     más de uno: con uno solo sería ruido, y ya está en la línea de comandos.
     """
     if not sources:
         return
 
+    usadas = [s for s in sources if getattr(s, "cited", True)]
+    otras = [s for s in sources if not getattr(s, "cited", True)]
     varios = len({source.paper_id for source in sources}) > 1
-    print("\nFuentes:")
-    if not varios:
-        for source in sources:
-            print(f"  - página {source.page}: {_shorten(source.snippet, 90)}")
-        return
+
+    def linea(source, ancho_snippet: int, ancho_paper: int = 0) -> str:
+        if not varios:
+            return f"  - página {source.page}: {_shorten(source.snippet, ancho_snippet)}"
+        return f"  - {source.paper_id:<{ancho_paper}}  pág. {source.page:<3}  {_shorten(source.snippet, ancho_snippet - 20)}"
 
     ancho = max(len(source.paper_id) for source in sources)
-    for source in sources:
-        print(f"  - {source.paper_id:<{ancho}}  pág. {source.page:<3}  {_shorten(source.snippet, 70)}")
+    print("\nFuentes:")
+    for source in usadas:
+        print(linea(source, 90, ancho))
+    if otras:
+        print("\nOtros fragmentos consultados, que la respuesta no usa:")
+        for source in otras:
+            print(linea(source, 60, ancho))
 
 
 def analyze(paper_id: str, llm) -> None:
@@ -198,7 +203,10 @@ def analyze(paper_id: str, llm) -> None:
     store = ChromaStore(embedder=SentenceTransformerEmbedder())
     require_ingested(store, paper_id)
 
-    final_state = run_agents(paper_id, store=store, llm=llm)
+    # analyze_paper ejecuta el grafo Y guarda la extracción, para que --compare
+    # no tenga que reextraer: comparar tres papers costaría si no 9 llamadas al
+    # LLM por comparación.
+    final_state = analyze_paper(paper_id, store, llm)
 
     summary = final_state["summary"]
     if summary is None:
@@ -211,11 +219,7 @@ def analyze(paper_id: str, llm) -> None:
     # Se repite el aviso aquí y no solo al ingestar porque es al analizar cuando
     # ese texto entra de verdad en el contexto del modelo -- y porque el informe
     # es lo que la gente lee y guarda, no la línea de la ingesta.
-    print_injection_warning(scan_pages(store.get_paper_text(paper_id)))
-
-    # Se guarda para que --compare no tenga que reextraer: comparar tres papers
-    # costaría si no 9 llamadas al LLM por comparación.
-    save_extraction(extraction, chunk_count=store.count(paper_id))
+    print_injection_warning(scan_paper_for_injection(paper_id, store))
 
 
 # Nombre legible de cada campo del checklist, para no enseñar el identificador
@@ -253,6 +257,8 @@ def print_report(paper_id: str, extraction, evaluation, summary, verification=No
     for campo in ("research_question", "methodology", "dataset"):
         item = getattr(extraction, campo, None)
         valor = _clean_answer(item.value) if item else "no especificado en el paper"
+        if item and item.estado == "negado":
+            valor = f"El paper indica que no: {valor}"
         _print_field(_ETIQUETAS[campo], valor, item.pages if item else (), ancho)
 
     print("\nREPRODUCIBILIDAD\n")
@@ -286,28 +292,44 @@ def print_report(paper_id: str, extraction, evaluation, summary, verification=No
 
 
 def print_verification(verification, ancho: int) -> None:
-    """Avisa de los datos cuyas cifras no aparecen en la página que citan.
+    """Avisa de los datos cuyas cifras no cuadran con el paper.
 
-    Solo se imprime el detalle cuando hay algo sospechoso: en el caso normal
+    Solo se imprime el detalle cuando hay algo que decir: en el caso normal
     basta una línea diciendo que se comprobó y salió limpio. Un aviso que sale
     siempre acaba dejando de leerse.
+
+    Distingue dos cosas. Lo SOSPECHOSO no aparece en ninguna parte del paper. Lo
+    que está SIN CONFIRMAR sí aparece, pero no se pudo comprobar que sea lo que
+    el informe dice (una cifra dentro de otra, una métrica sin su valor al
+    lado): puede ser un fallo del PDF y no del modelo, así que se dice con otras
+    palabras.
     """
     total = len(verification.claims)
     comprobados = len(verification.verified)
+    dudosos = verification.doubtful
 
-    if verification.is_clean:
+    if verification.is_clean and not dudosos:
         print(
             f"\n  Verificación: {comprobados} de {total} datos contrastados "
             "contra su página, sin discrepancias"
         )
         return
 
-    print("\n  ATENCIÓN — datos que no cuadran con la página que citan:\n")
-    for claim in verification.suspicious:
-        etiqueta = _ETIQUETAS.get(claim.item, claim.item)
-        relleno = "." * max(2, ancho + 2 - len(etiqueta))
-        print(f"  ! {etiqueta} {relleno} {claim.justification}")
-    print(f"\n  {len(verification.suspicious)} de {total} datos no se pudieron respaldar.")
+    if not verification.is_clean:
+        print("\n  ATENCIÓN — datos que no cuadran con la página que citan:\n")
+        for claim in verification.suspicious:
+            etiqueta = _ETIQUETAS.get(claim.item, claim.item)
+            relleno = "." * max(2, ancho + 2 - len(etiqueta))
+            print(f"  ! {etiqueta} {relleno} {claim.justification}")
+        print(f"\n  {len(verification.suspicious)} de {total} datos no se pudieron respaldar.")
+
+    if dudosos:
+        print("\n  Sin confirmar (aparecen en el paper, pero no se pudo comprobar lo que dice el informe):\n")
+        for claim in dudosos:
+            etiqueta = _ETIQUETAS.get(claim.item, claim.item)
+            relleno = "." * max(2, ancho + 2 - len(etiqueta))
+            print(f"  ? {etiqueta} {relleno} {claim.justification}")
+        print(f"\n  {comprobados} de {total} datos contrastados; {len(dudosos)} sin confirmar.")
 
 
 def load_analyzed(paper_ids: list[str]) -> list:
@@ -327,7 +349,7 @@ def load_analyzed(paper_ids: list[str]) -> list:
         except NotAnalyzedError as error:
             sys.exit(f"{error} Ejecútalo con: --analyze --paper-id {paper_id}")
 
-        if guardada.is_stale(store.count(paper_id)):
+        if guardada.is_stale(store.count(paper_id), store.fingerprint(paper_id)):
             print(
                 f"  AVISO: '{paper_id}' se reingestó después de analizarlo "
                 f"({guardada.analyzed_at}). Los datos son de la versión anterior;"

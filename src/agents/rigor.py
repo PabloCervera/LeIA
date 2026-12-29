@@ -14,21 +14,18 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from src.agents.state import GraphState
 
-# Longitud mínima para considerar una respuesta "completa" y no "vaga".
-# Validado contra un paper real y encontrado insuficiente: mide longitud, no
-# contenido, así que una negativa larga del modelo puntuaba como respuesta
-# buena. El parche vive en is_refusal() de rag/qa.py, que descarta esas
-# negativas antes de llegar aquí.
-# TODO: el arreglo de fondo es salida estructurada validada (Sprint 5), donde
-# "no disponible" sea un valor del esquema y no prosa que haya que adivinar.
-_MIN_SUBSTANTIAL_LENGTH = 40
-
-
 class ChecklistStatus(Enum):
     """Veredicto de un ítem del checklist.
 
     `NO_APLICA` y `NO_CUMPLE` son distintos a propósito: un paper teórico no
     incumple por no reportar GPUs, simplemente no le aplica.
+
+    `PARCIAL` ya no lo produce este agente. Antes salía de una heurística de
+    longitud (`< 40` caracteres) que medía cuánto había escrito el modelo y no si
+    el dato respondía: "NVIDIA GeForce RTX 3090" salía `PARCIAL` siendo correcto,
+    y un párrafo largo que decía "el código no se publicará" salía `CUMPLE`. Se
+    conserva el valor porque hay extracciones y consumidores (comparador,
+    interfaz, API) que lo conocen.
     """
 
     CUMPLE = "cumple"
@@ -64,9 +61,15 @@ class EvaluationResult:
 
 
 def _has_experiments(extraction: ExtractionResult) -> bool:
-    """Señal indirecta: si no hay métricas ni resultados, se asume que el
-    paper no tiene componente empírico -- ver nota de diseño arriba."""
-    return bool(extraction.metrics or extraction.results)
+    """Señal indirecta: si no hay métricas ni resultados reportados, se asume
+    que el paper no tiene componente empírico -- ver nota de diseño arriba.
+
+    Solo cuentan los datos `reportado`: un paper que dice expresamente que no
+    reporta resultados no tiene componente empírico que evaluar.
+    """
+    return any(
+        item.estado == "reportado" for item in extraction.metrics + extraction.results
+    )
 
 
 def _evaluate_single(
@@ -75,12 +78,12 @@ def _evaluate_single(
     *,
     applicable: bool,
 ) -> ChecklistItemEvaluation:
-    """Evalúa un campo único del checklist.
+    """Evalúa un campo único del checklist por su `estado`, no por su longitud.
 
-    Si no aplica, `NO_APLICA`; si falta, `NO_CUMPLE`; si es muy corto se
-    considera vago y sale `PARCIAL`. Ese umbral de longitud es una heurística
-    frágil: mide cuánto se ha escrito, no si responde -- ver `is_refusal` en
-    `rag/qa.py`, que filtra antes las negativas que lo engañaban.
+    Si no aplica, `NO_APLICA`. Si falta (`None`: el paper no dice nada), o el
+    paper dice expresamente que no, `NO_CUMPLE`; lo segundo con la frase del
+    paper como justificación, para que se vea que no es un hueco del extractor.
+    Si está reportado, `CUMPLE`.
     """
     if not applicable:
         return ChecklistItemEvaluation(
@@ -92,10 +95,10 @@ def _evaluate_single(
             item=field_name, status=ChecklistStatus.NO_CUMPLE,
             justification="No se encontró información en el paper para este ítem.",
         )
-    if len(item.value) < _MIN_SUBSTANTIAL_LENGTH:
+    if item.estado == "negado":
         return ChecklistItemEvaluation(
-            item=field_name, status=ChecklistStatus.PARCIAL,
-            justification=item.value, pages=item.pages,
+            item=field_name, status=ChecklistStatus.NO_CUMPLE,
+            justification=f"El paper indica que no: {item.value}", pages=item.pages,
         )
     return ChecklistItemEvaluation(
         item=field_name, status=ChecklistStatus.CUMPLE,
@@ -107,15 +110,24 @@ def _evaluate_list(field_name: str, items: list[SourcedItem]) -> ChecklistItemEv
     """metrics/results/hyperparameters: siempre se consideran aplicables --
     si un paper de ML no reporta ninguna métrica, eso ya es en sí mismo
     un NO_CUMPLE, no un NO_APLICA."""
-    if not items:
+    reportados = [i for i in items if i.estado == "reportado"]
+    negados = [i for i in items if i.estado == "negado"]
+
+    if not reportados:
+        if negados:
+            return ChecklistItemEvaluation(
+                item=field_name, status=ChecklistStatus.NO_CUMPLE,
+                justification="El paper indica que no: " + "; ".join(i.value for i in negados),
+                pages=tuple(sorted({p for i in negados for p in i.pages})),
+            )
         return ChecklistItemEvaluation(
             item=field_name, status=ChecklistStatus.NO_CUMPLE,
             justification="No se encontraron elementos para este ítem.",
         )
     # La justificación junta el valor de todos los elementos, así que la cita
     # tiene que cubrir todas sus páginas, no solo las del primero.
-    combined = "; ".join(i.value for i in items)
-    paginas = tuple(sorted({p for i in items for p in i.pages}))
+    combined = "; ".join(i.value for i in reportados)
+    paginas = tuple(sorted({p for i in reportados for p in i.pages}))
     return ChecklistItemEvaluation(
         item=field_name, status=ChecklistStatus.CUMPLE,
         justification=combined, pages=paginas,

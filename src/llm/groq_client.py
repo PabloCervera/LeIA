@@ -164,6 +164,19 @@ class GroqClient:
         # que la propia API pide, no machacarla.
         self._client = Groq(api_key=resolved_api_key, max_retries=max_retries)
 
+    def list_models(self) -> list[str]:
+        """Identificadores de los modelos que Groq sirve hoy.
+
+        Existe para `src/doctor.py`: Groq retira modelos sin avisar y el síntoma
+        es un 404 que no los nombra. Ya pasó con `qwen/qwen3.6-27b`, que era el
+        valor por defecto. Un error de la API sube como `GroqAPIError`, igual que
+        en `chat`.
+        """
+        try:
+            return sorted(modelo.id for modelo in self._client.models.list().data)
+        except APIError as error:
+            raise GroqAPIError(f"La API de Groq falló al listar los modelos: {error}") from error
+
     def chat(
         self,
         messages: list[dict],

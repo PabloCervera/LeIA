@@ -1,0 +1,53 @@
+name: doctor
+
+# Comprobación de humo contra Groq, una vez por semana y a mano.
+#
+# La suite de tests es offline por diseño, así que NO se entera de que el
+# proveedor retire el modelo configurado, deje de aceptar un parámetro o cambie
+# cuánto presupuesto de tokens necesita un modelo que razona. Ya pasó: 367 tests
+# en verde con `--analyze` inservible. `python -m src.doctor` comprueba la clave,
+# que GROQ_MODEL exista, que se genere un JSON y que el Extractor entienda el
+# esquema de estados (~1.400 tokens por ejecución).
+#
+# Necesita el secreto GROQ_API_KEY en Settings > Secrets and variables > Actions.
+# Sin él, avisa y termina sin fallar: no es un error del proyecto.
+on:
+  schedule:
+    - cron: "0 7 * * 1"   # lunes, 07:00 UTC
+  workflow_dispatch:
+
+jobs:
+  doctor:
+    runs-on: ubuntu-latest
+    env:
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Comprobar que hay clave
+        id: clave
+        run: |
+          if [ -z "$GROQ_API_KEY" ]; then
+            echo "::warning::Falta el secreto GROQ_API_KEY: no se puede comprobar el proveedor."
+            echo "hay=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "hay=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.clave.outputs.hay == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias
+        if: steps.clave.outputs.hay == 'true'
+        # torch para CPU primero, como en tests.yml: sin esto pip trae la
+        # variante con CUDA (~2,5 GB) que este proyecto no usa.
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+
+      - name: Ejecutar el doctor
+        if: steps.clave.outputs.hay == 'true'
+        run: python -m src.doctor

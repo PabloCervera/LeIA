@@ -2,8 +2,10 @@
 al LLM como único contexto permitido y devuelve la respuesta con las páginas
 de las que salió. Los agentes del Sprint 2 se apoyan en esto, no lo sustituyen.
 """
+import re
 from dataclasses import dataclass
 
+from src.agents.evidence import appears_in, extract_checkable
 from src.llm.groq_client import GroqClient
 from src.vectorstore.chroma_store import DEFAULT_TOP_K, ChromaStore, RetrievedChunk
 
@@ -24,7 +26,7 @@ Indica siempre la fuente de la respuesta con el número de página.
 # Consecuencia a tener presente: `is_refusal` reconoce las negativas por
 # marcadores, y una pregunta en inglés puede recibir una negativa en inglés.
 # Por eso la lista de marcadores incluye también las formas inglesas más
-# comunes (ver `_NO_INFO_MARKERS`).
+# comunes (ver `_MARCADORES_FIRMES` y `_MARCADORES_FLEXIBLES`).
 
 NO_CONTEXT_MESSAGE = "No tengo suficiente contexto en este paper para responder con confianza."
 
@@ -48,28 +50,60 @@ MULTI_PAPER_RULE = (
 #   2. Un esquema valida la forma, no el contenido: el modelo puede meter una
 #      negativa dentro de una cadena perfectamente válida (ver `_EMPTY_VALUES`
 #      en extractor.py, que nació justo de eso).
-_NO_INFO_MARKERS = (
+# Las frases que el propio SYSTEM_PROMPT manda decir cuando el contexto no basta
+# ("no tienes suficiente información"). Son negativas SIEMPRE, aunque lo que sigue
+# mencione cifras: "No tengo suficiente información para determinar X. El texto
+# menciona valores de 1e-4 y 0.001..." es una negativa que explica por qué.
+_MARCADORES_FIRMES = (
     "no tengo suficiente informacion",
     "no hay suficiente informacion",
     "no dispongo de suficiente informacion",
+    "no tengo suficiente contexto",
+    "i don't have enough information",
+    "i don’t have enough information",
+    "i do not have enough information",
+    "not enough information",
+)
+
+# Formas libres de decir "esto no está". Aquí sí hay ambigüedad: "usa C3VD, pero
+# no se menciona el tamaño, y el split es 7200/2888" contesta aunque lo contenga.
+# Por eso estas solo cuentan como negativa si la respuesta no trae cifras
+# concretas (ver `_CIFRA_CONCRETA`).
+_MARCADORES_FLEXIBLES = (
     "no se especifica",
     "no se menciona",
     # Visto de verdad: "No se indica en el texto proporcionado si el código está
     # disponible..." es una negativa correcta, y sin este marcador el dataset
     # dorado la contó como alucinación (el caso `code-availability-absent`).
     "no se indica",
-    "no tengo suficiente contexto",
     "el contexto no",
-    # Negativas en inglés. El prompt no fija el idioma de la respuesta (ver más
-    # arriba), así que una pregunta en inglés puede recibir una negativa en
-    # inglés, y sin esto la API devolvería `is_refusal: false` sobre ella. Las
-    # dos grafías del apóstrofo: el modelo emite a veces el tipográfico.
-    "i don't have enough information",
-    "i don’t have enough information",
-    "i do not have enough information",
-    "not enough information",
+    # En inglés. El prompt no fija el idioma de la respuesta (ver más arriba), así
+    # que una pregunta en inglés puede recibir una negativa en inglés, y sin esto
+    # la API devolvería `is_refusal: false` sobre ella.
     "the context does not",
+    # Formas que se reprodujeron sin reconocer, en los dos idiomas.
+    "no hay informacion",
+    "no indica",
+    "no especifica",
+    "no proporciona",
+    "there is no information",
+    "no information",
+    "does not mention",
+    "does not specify",
+    "does not state",
+    "does not provide",
+    "does not say",
+    "do not specify",
+    "not mentioned",
+    "not specified",
+    "not stated",
+    "cannot be determined",
 )
+
+# Cifras concretas: un decimal ("4.37") o un número de tres cifras o más ("7200").
+# NO cuentan los de una o dos cifras, que salen en cualquier negativa ("[Fragmento
+# 5 - página 1]").
+_CIFRA_CONCRETA = re.compile(r"\d+[.,]\d+|\d{3,}")
 
 # Solo se mira el arranque de la respuesta: una respuesta buena puede mencionar
 # de pasada que algo "no se menciona" ("usa C3VD, pero no se menciona su
@@ -100,7 +134,16 @@ def is_refusal(text: str) -> bool:
 
     normalized = text.strip().lower().translate(_ACCENTS).lstrip("*# ")
     prefix = normalized[:_NO_INFO_PREFIX_LENGTH]
-    return any(marker in prefix for marker in _NO_INFO_MARKERS)
+    if any(marker in prefix for marker in _MARCADORES_FIRMES):
+        return True
+    if not any(marker in prefix for marker in _MARCADORES_FLEXIBLES):
+        return False
+
+    # Con una forma libre, una respuesta con cifras concretas no es una negativa
+    # pura: "El paper usa C3VD; no se menciona el tamaño, pero el split es
+    # 7200/2888" contesta, y tratarla como negativa perdía el dato. Reproducido
+    # contra la versión anterior, que miraba solo los marcadores.
+    return _CIFRA_CONCRETA.search(text) is None
 
 
 @dataclass
@@ -117,6 +160,12 @@ class Source:
     page: int
     snippet: str
     paper_id: str = ""
+    # True si la respuesta se apoya en este fragmento: el modelo lo citó en el
+    # texto ("[Fragmento 3 – página 6]") o contiene una cifra de la respuesta. Los
+    # demás se recuperaron y se le dieron al modelo, pero la respuesta no los
+    # usa. Antes todos salían como "fuente" y solo el 34% de los mostrados eran de
+    # una página correcta (35 de 104, sobre el dataset dorado).
+    cited: bool = True
 
 
 @dataclass
@@ -191,12 +240,62 @@ def answer_question(
     ]
 
     answer_text = llm.chat(messages, json_mode=json_mode)
+    usados = cited_fragments(answer_text, chunks)
     sources = [
-        Source(page=chunk.page, snippet=_snippet(chunk.text), paper_id=chunk.paper_id)
-        for chunk in chunks
+        Source(
+            page=chunk.page,
+            snippet=_snippet(chunk.text),
+            paper_id=chunk.paper_id,
+            cited=indice in usados,
+        )
+        for indice, chunk in enumerate(chunks, start=1)
     ]
 
     return Answer(question=question, answer=answer_text, sources=sources) 
+
+# "Fragmento 3", "Fragmentos 1, 3 y 5", "Fragment 2". El modelo escribe las marcas
+# con guiones y corchetes de varios tipos ("【Fragmento 1‑página 6】"); solo importa
+# el número que sigue a la palabra.
+_MARCA_FRAGMENTO = re.compile(r"fragment(?:os|o|s)?\s*(\d+(?:\s*(?:,|y|and|&)\s*\d+)*)", re.IGNORECASE)
+_NUMERO_SUELTO = re.compile(r"\d+")
+# Las marcas de cita entre corchetes: se quitan antes de buscar cifras, que si no
+# "página 6" y "Fragmento 1" contarían como datos de la respuesta.
+_MARCA_ENTRE_CORCHETES = re.compile(r"[\[【][^\]】]*[\]】]")
+
+
+def cited_fragments(answer_text: str, chunks: list[RetrievedChunk]) -> set[int]:
+    """Números (desde 1) de los fragmentos en los que se apoya la respuesta.
+
+    Son los que el modelo cita en el texto, más los que contienen una cifra de la
+    respuesta: así un dato bien respaldado no se pierde porque el modelo olvidara
+    etiquetarlo. Un número que cita y no existe (el modelo se inventa un
+    "Fragmento 12" con 8 fragmentos) se ignora.
+
+    Si no queda ninguno -- la respuesta no cita nada ni lleva cifras --, no hay
+    forma de saber cuáles usó y se devuelven TODOS, que es lo que se hacía antes:
+    ocultar fuentes sin criterio sería peor que enseñar de más.
+
+    No cambia el prompt, a propósito: la línea base del dataset dorado se midió
+    con él, y esto se calcula sobre lo que el modelo ya escribe.
+    """
+    existentes = set(range(1, len(chunks) + 1))
+
+    citados: set[int] = set()
+    for grupo in _MARCA_FRAGMENTO.findall(answer_text):
+        citados |= {int(n) for n in _NUMERO_SUELTO.findall(grupo)}
+    citados &= existentes
+
+    sin_marcas = _MARCA_ENTRE_CORCHETES.sub(" ", answer_text)
+    cifras = [t for t in extract_checkable(sin_marcas) if any(c.isdigit() for c in t)]
+    por_cifras = {
+        indice
+        for indice, chunk in enumerate(chunks, start=1)
+        if any(appears_in(cifra, chunk.text) for cifra in cifras)
+    }
+
+    elegidos = citados | por_cifras
+    return elegidos or existentes
+
 
 def _snippet(text: str, max_len: int = 180) -> str:
     """Recorta un fragmento para enseñarlo como fuente, sin cortar palabras."""

@@ -1,6 +1,8 @@
 """Tests del Chunker: solape, no mezclar páginas y el caso borde de una
 palabra más larga que chunk_size, que se acepta entera a propósito.
 """
+import pytest
+
 from src.ingest.chunker import (
     SECTION_BODY,
     SECTION_REFERENCES,
@@ -154,3 +156,143 @@ def test_a_paper_without_bibliography_is_all_body() -> None:
     chunks = Chunker(chunk_size=100, chunk_overlap=10).split(paper)
 
     assert all(chunk.section == SECTION_BODY for chunk in chunks)
+
+
+# --- apéndices tras la bibliografía --------------------------------------------
+#
+# Medido en 11 documentos: 2 tenían un apéndice detrás de la bibliografía
+# (Gaussian Pancakes, 3 de sus 12 páginas; RoMa, material suplementario en 3 de
+# 14) y los dos quedaban enteros marcados como bibliografía. En muchos papers de
+# ML los hiperparámetros, el hardware y las semillas están justo ahí.
+
+from src.ingest.chunker import _is_appendix_heading  # noqa: E402
+
+
+def _secciones_por_pagina(paginas: list[str]) -> dict[int, set[str]]:
+    paper = Paper(
+        paper_id="p",
+        title="t",
+        page_list=[Page(page_number=i + 1, text=t) for i, t in enumerate(paginas)],
+    )
+    resultado: dict[int, set[str]] = {}
+    for chunk in Chunker(chunk_size=200, chunk_overlap=10).split(paper):
+        resultado.setdefault(chunk.page, set()).add(chunk.section)
+    return resultado
+
+
+def test_an_appendix_after_the_references_goes_back_to_body() -> None:
+    secciones = _secciones_por_pagina(
+        [
+            "cuerpo del paper",
+            "References\n[1] Uno\n[2] Dos",
+            "Appendix A. Training details\nlearning rate 1e-4, batch size 8, 20 epochs",
+        ]
+    )
+
+    assert secciones[2] == {SECTION_REFERENCES}
+    assert secciones[3] == {SECTION_BODY}
+
+
+def test_the_appendix_can_start_in_the_middle_of_the_page_of_the_references() -> None:
+    secciones = _secciones_por_pagina(
+        ["cuerpo", "References\n[1] Uno\n[2] Dos\nA Appendix\nhiperparámetros: lr 1e-4"]
+    )
+
+    assert secciones[2] == {SECTION_REFERENCES, SECTION_BODY}
+
+
+def test_the_appendix_heading_is_kept_in_the_body() -> None:
+    paper = Paper(
+        paper_id="p",
+        title="t",
+        page_list=[Page(page_number=1, text="cuerpo\nReferences\n[1] Uno\nSupplementary Material\ndetalles")],
+    )
+
+    cuerpo = " ".join(c.text for c in Chunker().split(paper) if c.section == SECTION_BODY)
+
+    assert "Supplementary Material" in cuerpo
+    assert "detalles" in cuerpo
+
+
+def test_the_references_before_the_appendix_stay_references() -> None:
+    paper = Paper(
+        paper_id="p",
+        title="t",
+        page_list=[Page(page_number=1, text="cuerpo\nReferences\n[1] Uno\n[2] Dos\nAppendix\nlr 1e-4")],
+    )
+
+    refs = " ".join(c.text for c in Chunker().split(paper) if c.section == SECTION_REFERENCES)
+
+    assert "[1] Uno" in refs and "[2] Dos" in refs
+    assert "lr 1e-4" not in refs
+
+
+@pytest.mark.parametrize(
+    "linea",
+    [
+        "Appendix",
+        "A Appendix",
+        "Appendix B. Further details",
+        "APPENDIX A",
+        "Supplementary Material",
+        "Supplementary Materials",
+        "Supplemental Material",
+        "Apéndice A",
+        "Anexo 1",
+        "A. Training Details",
+    ],
+)
+def test_appendix_headings_are_recognised(linea) -> None:
+    assert _is_appendix_heading(linea)
+
+
+@pytest.mark.parametrize(
+    "linea",
+    [
+        # Falsos positivos que este filtro debe evitar: sacarían referencias de la
+        # bibliografía y las meterían en las búsquedas, y eso ya se midió que
+        # cuesta acierto.
+        "A. Smith, B. Jones, and C. Lee. Deep learning. 2020.",
+        "A. Smith and B. Jones",
+        "A. Smith",
+        "[12] A. Dosovitskiy, L. Beyer. An image is worth 16x16 words.",
+        "In this supplementary material, we provide further details",
+        "See Appendix B for the hyperparameters used in all our experiments.",
+        "B. Training Details",
+        "",
+        "   ",
+        "x" * 200,
+    ],
+)
+def test_references_and_ordinary_sentences_are_not_appendix_headings(linea) -> None:
+    assert not _is_appendix_heading(linea)
+
+
+def test_a_paper_without_an_appendix_keeps_all_its_references_as_references() -> None:
+    """El caso de siempre no cambia: la bibliografía llega hasta el final."""
+    secciones = _secciones_por_pagina(["cuerpo", "References\n[1] Uno", "[2] Dos\n[3] Tres"])
+
+    assert secciones[2] == {SECTION_REFERENCES}
+    assert secciones[3] == {SECTION_REFERENCES}
+
+
+def test_two_appendix_headings_in_a_row_do_not_break_anything() -> None:
+    secciones = _secciones_por_pagina(["cuerpo\nReferences\n[1] Uno", "Appendix A\ntexto", "Appendix B\notro"])
+
+    assert secciones[2] == {SECTION_BODY}
+    assert secciones[3] == {SECTION_BODY}
+
+
+# --- numeración romana en el encabezado de la bibliografía ----------------------
+
+
+@pytest.mark.parametrize("linea", ["VII. REFERENCES", "VII REFERENCES", "IV. References", "xii. bibliography"])
+def test_a_roman_numbered_references_heading_is_detected(linea) -> None:
+    """Es la numeración de IEEE y otras revistas. Sin esto, la bibliografía
+    entraba como cuerpo. (No apareció en ninguno de los 10 papers medidos; se
+    soporta por ser un formato corriente y casi gratis.)"""
+    assert _is_reference_heading(linea)
+
+
+def test_a_sentence_starting_with_a_roman_looking_word_is_not_a_heading() -> None:
+    assert not _is_reference_heading("mix references are discussed below")

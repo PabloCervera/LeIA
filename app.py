@@ -187,11 +187,22 @@ def pantalla_preguntar() -> None:
         return
     st.divider()
     varios = len({s.paper_id for s in respuesta.sources}) > 1
-    st.caption(f"{len(respuesta.sources)} fragmentos usados como fuente")
-    for fuente in respuesta.sources:
-        origen = f"{fuente.paper_id} · pág. {fuente.page}" if varios else f"Página {fuente.page}"
-        with st.expander(origen):
+    usadas = [s for s in respuesta.sources if s.cited]
+    otras = [s for s in respuesta.sources if not s.cited]
+
+    def origen(fuente) -> str:
+        return f"{fuente.paper_id} · pág. {fuente.page}" if varios else f"Página {fuente.page}"
+
+    st.caption(f"{len(usadas)} fragmentos en los que se apoya la respuesta")
+    for fuente in usadas:
+        with st.expander(origen(fuente)):
             st.write(fuente.snippet)
+    if otras:
+        # Se recuperaron y se le dieron al modelo, pero la respuesta no los usa:
+        # no se esconden, pero tampoco se mezclan con las fuentes.
+        with st.expander(f"Otros {len(otras)} fragmentos consultados, que la respuesta no usa"):
+            for fuente in otras:
+                st.markdown(f"**{origen(fuente)}** — {fuente.snippet}")
 
 
 def pantalla_informe() -> None:
@@ -268,7 +279,8 @@ def mostrar_informe(estado: dict, paper_id: str = "") -> None:
         if item is None:
             st.caption("No especificado en el paper.")
         else:
-            st.write(clean_answer(item.value))
+            texto = clean_answer(item.value)
+            st.write(f"El paper indica que no: {texto}" if item.estado == "negado" else texto)
             st.caption(cita(item.pages))
 
     st.divider()
@@ -287,15 +299,24 @@ def mostrar_informe(estado: dict, paper_id: str = "") -> None:
     if verification is None:
         return
     st.divider()
-    if verification.is_clean:
+    dudosos = verification.doubtful
+    if verification.is_clean and not dudosos:
         st.success(
             f"Verificación: {len(verification.verified)} de {len(verification.claims)} datos "
             "contrastados contra el texto del paper, sin discrepancias."
         )
         return
-    st.error("Hay datos cuyas cifras no aparecen en el paper:")
-    for claim in verification.suspicious:
-        st.write(f"- **{ETIQUETAS.get(claim.item, claim.item)}**: {claim.justification}")
+    if not verification.is_clean:
+        st.error("Hay datos cuyas cifras no aparecen en el paper:")
+        for claim in verification.suspicious:
+            st.write(f"- **{ETIQUETAS.get(claim.item, claim.item)}**: {claim.justification}")
+    if dudosos:
+        st.warning(
+            "Sin confirmar: aparecen en el paper, pero no se pudo comprobar que sean "
+            "lo que el informe dice."
+        )
+        for claim in dudosos:
+            st.write(f"- **{ETIQUETAS.get(claim.item, claim.item)}**: {claim.justification}")
 
 
 def pantalla_comparar() -> None:
@@ -328,7 +349,7 @@ def pantalla_comparar() -> None:
     guardadas = {p.paper_id: guardada for p, guardada in analizados}
     store = get_store()
     for paper_id in seleccion:
-        if guardadas[paper_id].is_stale(store.count(paper_id)):
+        if guardadas[paper_id].is_stale(store.count(paper_id), store.fingerprint(paper_id)):
             st.warning(
                 f"'{paper_id}' se reingestó después de analizarlo "
                 f"({guardadas[paper_id].analyzed_at}). Vuelve a analizarlo para verlo actualizado."
@@ -394,7 +415,7 @@ def main() -> None:
     st.title("LeIA")
     st.caption(
         "Lector de literatura científica con RAG citado a nivel de página. "
-        "Cada respuesta señala de qué paper y de qué página sale."
+        "Cada respuesta indica en qué fragmentos, de qué paper y de qué página se apoya."
     )
 
     biblioteca, preguntar, informe, comparar = st.tabs(

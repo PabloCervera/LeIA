@@ -9,6 +9,7 @@ from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
+from evals.stats import con_intervalo
 from evals.dataset import GoldenDatasetError, load_all_golden_datasets
 from evals.runner import EvalReport, run_evaluation
 from src.config import PROJECT_ROOT
@@ -27,8 +28,9 @@ def format_report(report: EvalReport) -> str:
     """
     lines = [
         f"\n=== {report.paper_id} ===",
-        f"Casos superados:      {report.passed}/{report.total}",
-        f"Aciertos de página:   {report.page_hit_rate:.0%} sobre {len(report.positives)} positivos",
+        f"Casos superados:      {report.passed}/{report.total}  ({con_intervalo(report.passed, report.total)}, IC 95%)",
+        f"Aciertos de página:   {con_intervalo(sum(1 for r in report.positives if r.page_hit), len(report.positives))}"
+        f" sobre {len(report.positives)} positivos",
         f"Negativas indebidas:  {len(report.undue_refusals)}",
         f"Alucinaciones:        {len(report.hallucinations)} sobre {len(report.negatives)} negativos",
     ]

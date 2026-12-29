@@ -135,3 +135,79 @@ def test_saving_creates_the_directory(tmp_path) -> None:
     destino = save_extraction(extraction(), chunk_count=1, directory=tmp_path / "nueva")
 
     assert destino.exists()
+
+
+# --- huella: detecta un paper cambiado aunque tenga el mismo nº de fragmentos ------
+
+
+def test_a_changed_fingerprint_makes_the_extraction_stale_even_with_the_same_chunk_count(tmp_path) -> None:
+    """El recuento de fragmentos no detectaba un PDF distinto con el mismo número
+    de fragmentos: la extracción vieja se enseñaba como si fuera de hoy."""
+    save_extraction(extraction(), chunk_count=75, directory=tmp_path, fingerprint="huella-vieja")
+
+    guardada = load_extraction("prueba", directory=tmp_path)
+
+    assert guardada.is_stale(75, "huella-nueva")
+    assert not guardada.is_stale(75, "huella-vieja")
+
+
+def test_the_fingerprint_survives_a_round_trip(tmp_path) -> None:
+    save_extraction(extraction(), chunk_count=3, directory=tmp_path, fingerprint="abc123")
+
+    assert load_extraction("prueba", directory=tmp_path).fingerprint == "abc123"
+
+
+def test_an_extraction_saved_before_fingerprints_existed_falls_back_to_the_count(tmp_path) -> None:
+    """Las extracciones antiguas no tienen huella: no deben salir siempre
+    obsoletas ni nunca, sino comparar por recuento como hasta ahora."""
+    save_extraction(extraction(), chunk_count=75, directory=tmp_path)  # sin huella
+
+    guardada = load_extraction("prueba", directory=tmp_path)
+
+    assert guardada.fingerprint == ""
+    assert not guardada.is_stale(75, "cualquier-huella")
+    assert guardada.is_stale(80, "cualquier-huella")
+
+
+def test_without_a_current_fingerprint_the_count_decides(tmp_path) -> None:
+    save_extraction(extraction(), chunk_count=75, directory=tmp_path, fingerprint="huella")
+
+    guardada = load_extraction("prueba", directory=tmp_path)
+
+    assert not guardada.is_stale(75)
+    assert guardada.is_stale(76)
+
+
+# --- identificadores: el paper_id forma una ruta ------------------------------------
+
+
+def test_a_hostile_id_cannot_point_outside_the_extractions_folder(tmp_path) -> None:
+    """Reproducido: `../../fuera` apuntaba fuera de la carpeta de extracciones, y
+    el CLI llega aquí igual que la API."""
+    import pytest as _pytest
+    from src.paper_ids import InvalidPaperIdError
+
+    for malo in ("../../fuera", "a/b", "..", "a\\b"):
+        with _pytest.raises(InvalidPaperIdError):
+            extraction_path(malo, tmp_path)
+
+
+def test_loading_the_extraction_of_an_invalid_id_is_just_not_analyzed(tmp_path) -> None:
+    """Un identificador así no puede tener extracción. Es "no analizado" y no un
+    ValueError, para que `--compare` no acabe en traceback."""
+    with pytest.raises(NotAnalyzedError):
+        load_extraction("../../fuera", directory=tmp_path)
+
+
+def test_a_valid_id_resolves_inside_the_folder(tmp_path) -> None:
+    assert extraction_path("1601.02403", tmp_path) == tmp_path / "1601.02403.json"
+
+
+def test_deleting_an_extraction_says_whether_there_was_one(tmp_path) -> None:
+    from src.analysis_store import delete_extraction
+
+    save_extraction(extraction("p"), chunk_count=1, directory=tmp_path)
+
+    assert delete_extraction("p", tmp_path) is True
+    assert delete_extraction("p", tmp_path) is False
+    assert not extraction_path("p", tmp_path).exists()

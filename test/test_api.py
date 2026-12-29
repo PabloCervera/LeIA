@@ -323,7 +323,12 @@ class FakeGroupLLM(FakeLLM):
         claves = re.findall(r'^- "(\w+)"$', messages[-1]["content"], flags=re.MULTILINE)
         if not claves:
             return self._answer
-        return json.dumps({clave: f"Dato de {clave}, ver C3VD en la página 1." for clave in claves})
+        return json.dumps(
+            {
+                clave: {"estado": "reportado", "valor": f"Dato de {clave}, ver C3VD en la página 1."}
+                for clave in claves
+            }
+        )
 
 
 @pytest.fixture
@@ -505,3 +510,219 @@ def test_comparing_an_unknown_paper_is_a_404(cliente) -> None:
     respuesta = cliente.post("/compare", json={"paper_ids": ["paper-a", "no-existe"]})
 
     assert respuesta.status_code == 404
+
+
+# --- 4.8: autenticación, identificadores, tamaño y borrado -----------------------
+#
+# Todo se reprodujo antes de arreglarlo: la API aceptaba con un 201 un `paper_id`
+# como "../../fuera" o "a/b", no tenía forma de borrar un paper, y cualquiera con
+# acceso al puerto 8000 podía lanzar análisis con la cuota del dueño (la
+# contraseña de la interfaz no la protegía).
+
+def _pdf(paginas: list[str]) -> bytes:
+    # La importación es PEREZOSA a propósito: un `importorskip` a nivel de módulo
+    # saltaría el fichero ENTERO si faltara fpdf2, y es justo el fallo que el
+    # comentario del principio de este fichero advierte (tests en SKIPPED con un
+    # motivo falso). Así solo se saltan los que de verdad necesitan generar un PDF.
+    FPDF = pytest.importorskip("fpdf", reason="fpdf2 solo hace falta para generar PDFs de prueba").FPDF
+
+    pdf = FPDF()
+    pdf.set_font("Helvetica", size=12)
+    for texto in paginas:
+        pdf.add_page()
+        pdf.multi_cell(0, 10, texto)
+    # Se escribe a un fichero y se leen sus bytes, como hacen los demás tests: no
+    # hay una llamada sin parámetros común a `fpdf` (que imprime y devuelve None)
+    # y a `fpdf2` (que devuelve bytes).
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as carpeta:
+        ruta = Path(carpeta) / "x.pdf"
+        pdf.output(str(ruta))
+        return ruta.read_bytes()
+
+
+def _subir(cliente, paginas: list[str], paper_id: str | None = None, **extra):
+    datos = {"paper_id": paper_id} if paper_id is not None else {}
+    return cliente.post("/papers", files={"file": ("x.pdf", _pdf(paginas), "application/pdf")}, data=datos, **extra)
+
+
+@pytest.mark.parametrize("malo", ["../../fuera", "a/b", "..", "a..b", ".oculto", "-guion", "con espacio", "x" * 101, "a\\b"])
+def test_an_invalid_paper_id_is_rejected_on_upload(cliente, malo) -> None:
+    respuesta = _subir(cliente, ["Contenido del paper"], paper_id=malo)
+
+    assert respuesta.status_code == 422
+    assert "Identificador no válido" in respuesta.json()["detail"]
+    assert cliente.store.count() == 0
+
+
+@pytest.mark.parametrize("bueno", ["attention2017", "lightdepth", "1601.02403", "Mi_paper-2", "a"])
+def test_the_identifiers_that_already_existed_are_still_valid(cliente, bueno) -> None:
+    assert _subir(cliente, ["Contenido del paper"], paper_id=bueno).status_code == 201
+
+
+def test_a_default_id_derived_from_a_hostile_filename_is_safe(cliente) -> None:
+    respuesta = cliente.post(
+        "/papers", files={"file": ("../../etc/pas swd.pdf", _pdf(["Contenido"]), "application/pdf")}
+    )
+
+    assert respuesta.status_code == 201
+    assert "/" not in respuesta.json()["paper_id"] and ".." not in respuesta.json()["paper_id"]
+
+
+def test_reuploading_a_shorter_pdf_replaces_the_old_version(cliente) -> None:
+    """El bug de punta a punta por la API: la documentación ya decía que
+    reingestar reemplazaba, y no era verdad."""
+    _subir(cliente, ["Pagina uno vieja", "Pagina dos vieja", "Pagina tres vieja"], paper_id="p")
+    assert cliente.store.count("p") == 3
+
+    _subir(cliente, ["Pagina unica nueva"], paper_id="p")
+
+    assert cliente.store.count("p") == 1
+
+
+# --- autenticación -----------------------------------------------------------------
+
+
+@pytest.fixture
+def con_clave(monkeypatch):
+    monkeypatch.setattr("src.config.API_KEY", "clave-secreta")
+    return {"X-API-Key": "clave-secreta"}
+
+
+def test_the_api_is_open_when_no_key_is_configured(cliente) -> None:
+    """Local y `docker compose up` no llevan clave y no deben pedirla."""
+    assert cliente.get("/papers").status_code == 200
+
+
+def test_a_protected_route_without_the_key_is_401(cliente, con_clave) -> None:
+    respuesta = cliente.get("/papers")
+
+    assert respuesta.status_code == 401
+    assert respuesta.headers["www-authenticate"] == "ApiKey"
+    assert "X-API-Key" in respuesta.json()["detail"]
+
+
+def test_a_wrong_key_is_401(cliente, con_clave) -> None:
+    assert cliente.get("/papers", headers={"X-API-Key": "otra"}).status_code == 401
+
+
+def test_the_right_key_is_accepted(cliente, con_clave) -> None:
+    assert cliente.get("/papers", headers=con_clave).status_code == 200
+
+
+def test_health_stays_open_so_orchestrators_can_check_it(cliente, con_clave) -> None:
+    """Docker Compose la consulta sin credenciales, y no gasta cuota."""
+    assert cliente.get("/health").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "metodo, ruta, cuerpo",
+    [
+        ("get", "/papers", None),
+        ("get", "/papers/p", None),
+        ("delete", "/papers/p", None),
+        ("post", "/ask", {"question": "q", "paper_ids": ["p"]}),
+        ("post", "/papers/p/analyze", None),
+        ("post", "/compare", {"paper_ids": ["a", "b"]}),
+    ],
+)
+def test_every_endpoint_but_health_is_protected(cliente, con_clave, metodo, ruta, cuerpo) -> None:
+    """La protección es de TODA la aplicación, no de cada ruta: un endpoint
+    nuevo nace protegido. Este test enumera los actuales para que quien añada
+    uno lo vea."""
+    respuesta = getattr(cliente, metodo)(ruta, **({"json": cuerpo} if cuerpo else {}))
+
+    assert respuesta.status_code == 401
+
+
+def test_an_upload_without_the_key_is_rejected_before_its_body_is_read(cliente, con_clave) -> None:
+    assert _subir(cliente, ["x"], paper_id="p").status_code == 401
+    assert cliente.store.count() == 0
+
+
+def test_an_upload_with_the_key_works(cliente, con_clave) -> None:
+    assert _subir(cliente, ["Contenido"], paper_id="p", headers=con_clave).status_code == 201
+
+
+def test_the_openapi_schema_declares_the_key_so_the_docs_page_offers_it(cliente) -> None:
+    esquema = cliente.get("/openapi.json").json()
+
+    assert "APIKeyHeader" in esquema["components"]["securitySchemes"]
+
+
+# --- tamaño ------------------------------------------------------------------------
+
+
+def test_an_upload_over_the_limit_is_413(cliente, monkeypatch) -> None:
+    monkeypatch.setattr("src.api.main.MAX_PDF_BYTES", 2048)
+
+    respuesta = cliente.post(
+        "/papers", files={"file": ("x.pdf", b"%PDF-" + b"0" * 5000, "application/pdf")}, data={"paper_id": "p"}
+    )
+
+    assert respuesta.status_code == 413
+    assert cliente.store.count() == 0
+
+
+def test_a_declared_content_length_far_over_the_limit_is_413_without_reading_the_body(cliente) -> None:
+    """FastAPI parsea el formulario antes de llamar al endpoint, así que la
+    comprobación de dentro llegaba tarde. La cabecera permite cortar antes."""
+    respuesta = cliente.post(
+        "/papers",
+        content=b"x",
+        headers={"content-length": str(500 * 1024 * 1024), "content-type": "multipart/form-data; boundary=x"},
+    )
+
+    assert respuesta.status_code == 413
+
+
+# --- borrar ------------------------------------------------------------------------
+
+
+def test_deleting_a_paper_removes_its_chunks_and_its_saved_extraction(cliente, tmp_path) -> None:
+    from src.agents.extractor import ExtractionResult
+    from src.analysis_store import extraction_path, save_extraction
+
+    ingest(cliente.store, "p")
+    save_extraction(
+        ExtractionResult(
+            paper_id="p", research_question=None, methodology=None, dataset=None,
+            code_availability=None, result_variation=None, compute_infrastructure=None,
+        ),
+        chunk_count=1,
+    )
+    assert extraction_path("p").exists()
+
+    respuesta = cliente.delete("/papers/p")
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {"paper_id": "p", "chunks_deleted": 1, "extraction_deleted": True}
+    assert cliente.store.count("p") == 0
+    assert not extraction_path("p").exists()
+    assert cliente.get("/papers/p").status_code == 404
+
+
+def test_deleting_a_paper_that_was_never_analyzed_says_so(cliente) -> None:
+    ingest(cliente.store, "p")
+
+    assert cliente.delete("/papers/p").json()["extraction_deleted"] is False
+
+
+def test_deleting_one_paper_leaves_the_others(cliente) -> None:
+    ingest(cliente.store, "a")
+    ingest(cliente.store, "b")
+
+    cliente.delete("/papers/a")
+
+    assert cliente.store.count("b") == 1
+
+
+def test_deleting_a_missing_paper_is_404(cliente) -> None:
+    assert cliente.delete("/papers/no-existe").status_code == 404
+
+
+def test_deleting_with_an_invalid_id_is_422_not_a_path_traversal(cliente) -> None:
+    assert cliente.delete("/papers/..").status_code in (404, 422)
+    assert cliente.delete("/papers/a..b").status_code == 422

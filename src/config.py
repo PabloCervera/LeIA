@@ -88,6 +88,13 @@ GROQ_MAX_TOKENS = int(_env("GROQ_MAX_TOKENS", "2000"))
 # Ver src/security/access.py.
 ACCESS_PASSWORD = _env("LEIA_ACCESS_PASSWORD") or None
 
+# Clave de la API HTTP. Vacía = API abierta, que es lo que se quiere en local.
+# La contraseña de la interfaz (LEIA_ACCESS_PASSWORD) NO protege la API: son dos
+# servicios en dos puertos, y la API gasta la misma cuota de Groq. Cualquiera con
+# acceso al puerto 8000 podía lanzar análisis. Se envía en la cabecera
+# `X-API-Key`. Ver src/api/main.py.
+API_KEY = _env("LEIA_API_KEY") or None
+
 # Raíz del proyecto: src/config.py -> src/ -> raíz
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 

@@ -8,7 +8,16 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from src.agents.evidence import appears_in, extract_checkable
+from src.agents.evidence import (
+    appears_exactly,
+    appears_in,
+    extract_checkable,
+    extract_short_numbers,
+    pair_confirmed,
+    normaliza_millares,
+    sigla_cifra_pairs,
+    sigla_followed_by_number,
+)
 from src.agents.extractor import ExtractionResult, SourcedItem
 
 if TYPE_CHECKING:
@@ -28,7 +37,15 @@ class VerificationStatus(Enum):
     """
 
     VERIFICADO = "verificado"
+    # Alguna cifra o sigla no aparece en ninguna parte del paper: fabricación.
     SOSPECHOSO = "sospechoso"
+    # Todo aparece, pero no se puede confirmar que sea lo que el dato dice: una
+    # cifra que solo está dentro de otra ("0.95" en "10.952"), o una métrica sin
+    # su valor al lado ("MAE 2.59" cuando el paper dice "MAE 3.72, RMSE 2.59").
+    # No es lo mismo que sospechoso: puede ser un fallo del PDF (las tablas
+    # pegan las cifras) y no del modelo, y un aviso que grita sin motivo se
+    # acaba ignorando.
+    DUDOSO = "dudoso"
     NO_VERIFICABLE = "no_verificable"
 
 
@@ -41,6 +58,8 @@ class ClaimVerification:
     pages: tuple[int, ...]
     justification: str
     unsupported: tuple[str, ...] = ()
+    # Lo que no se pudo confirmar aunque aparezca en el paper (ver DUDOSO).
+    doubtful: tuple[str, ...] = ()
 
     @property
     def page(self) -> int:
@@ -59,6 +78,11 @@ class VerificationResult:
     def suspicious(self) -> list[ClaimVerification]:
         """Afirmaciones con cifras que no están en ninguna parte del paper."""
         return [c for c in self.claims if c.status == VerificationStatus.SOSPECHOSO]
+
+    @property
+    def doubtful(self) -> list[ClaimVerification]:
+        """Afirmaciones cuyas cifras aparecen pero no se pudieron confirmar."""
+        return [c for c in self.claims if c.status == VerificationStatus.DUDOSO]
 
     @property
     def verified(self) -> list[ClaimVerification]:
@@ -82,6 +106,19 @@ def verify_claim(item: str, sourced: SourcedItem, paper_text: str) -> ClaimVerif
     Contra el documento completo la pregunta sigue teniendo respuesta útil y es
     más difícil de aprobar por accidente: una cifra que no aparece en ninguna
     página no la sacó de ahí el modelo, se la inventó.
+
+    Tres niveles, de más a menos grave:
+
+    - `SOSPECHOSO`: una cifra o sigla no está en ninguna parte del paper.
+    - `DUDOSO`: todo está, pero una cifra solo aparece dentro de otra más larga
+      (`0.95` en `10.952`), un entero corto no figura solo en el paper, o una
+      métrica no va seguida de su valor (`MAE 2.59` frente a `MAE 3.72, RMSE
+      2.59`).
+    - `VERIFICADO`: todo está, completo y donde debe.
+
+    Las cifras de una o dos cifras (épocas, batch) se comprueban también. Antes
+    se ignoraban, y un `64 épocas, batch 32` inventado salía verificado porque
+    el único dato que quedaba por comprobar era la GPU.
     """
     if not paper_text.strip():
         return ClaimVerification(
@@ -91,8 +128,11 @@ def verify_claim(item: str, sourced: SourcedItem, paper_text: str) -> ClaimVerif
             justification="No hay texto indexado del paper contra el que contrastar.",
         )
 
-    tokens = extract_checkable(sourced.value)
-    if not tokens:
+    valor = normaliza_millares(sourced.value)
+    tokens = extract_checkable(valor)
+    cortos = extract_short_numbers(valor)
+    pares = sigla_cifra_pairs(valor)
+    if not tokens and not cortos:
         return ClaimVerification(
             item=item,
             status=VerificationStatus.NO_VERIFICABLE,
@@ -101,7 +141,6 @@ def verify_claim(item: str, sourced: SourcedItem, paper_text: str) -> ClaimVerif
         )
 
     faltan = tuple(t for t in tokens if not appears_in(t, paper_text))
-
     if faltan:
         return ClaimVerification(
             item=item,
@@ -111,12 +150,40 @@ def verify_claim(item: str, sourced: SourcedItem, paper_text: str) -> ClaimVerif
             unsupported=faltan,
         )
 
+    dudosas: list[str] = []
+    for token in tokens:
+        es_cifra = any(c.isdigit() for c in token)
+        if es_cifra and not appears_exactly(token, paper_text):
+            dudosas.append(f"{token} (solo aparece dentro de otra cifra)")
+    for corto in cortos:
+        if not appears_exactly(corto, paper_text):
+            dudosas.append(f"{corto} (no figura como número en el paper)")
+    for sigla, cifra in pares:
+        # Un par solo se discute si sus dos mitades están: si faltara alguna ya
+        # habría salido arriba como sospechoso o como dudoso por su cuenta.
+        if (
+            appears_exactly(cifra, paper_text)
+            and sigla_followed_by_number(sigla, paper_text)
+            and not pair_confirmed(sigla, cifra, paper_text)
+        ):
+            dudosas.append(f"{sigla} {cifra} (el valor no acompaña a esa métrica en el texto)")
+
+    total = len(tokens) + len(cortos)
+    if dudosas:
+        return ClaimVerification(
+            item=item,
+            status=VerificationStatus.DUDOSO,
+            pages=sourced.pages,
+            justification="Sin confirmar: " + "; ".join(dudosas) + ".",
+            doubtful=tuple(dudosas),
+        )
+
     citadas = ", ".join(str(p) for p in sourced.pages)
     return ClaimVerification(
         item=item,
         status=VerificationStatus.VERIFICADO,
         pages=sourced.pages,
-        justification=f"Las {len(tokens)} cifras y siglas del dato están en el paper (pág. {citadas}).",
+        justification=f"Las {total} cifras y siglas del dato están en el paper (pág. {citadas}).",
     )
 
 

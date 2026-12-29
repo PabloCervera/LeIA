@@ -77,7 +77,7 @@ class FakeLLM:
         claves = re.findall(r'^- "(\w+)"$', messages[-1]["content"], flags=re.MULTILINE)
         if not claves:
             return self._answer
-        return json.dumps({campo: self._answer for campo in claves})
+        return json.dumps({campo: {"estado": "reportado", "valor": self._answer} for campo in claves})
 
 
 def make_retrieved(texts_and_pages: list[tuple[str, int]], paper_id: str = "paper-a") -> list[RetrievedChunk]:
@@ -247,23 +247,71 @@ def test_a_refused_field_never_ends_up_cited_as_a_source() -> None:
 
 
 # --- troceo de la respuesta agrupada ------------------------------------------
+#
+# Cada campo es un objeto {"estado": reportado | negado | ausente, "valor": ...}.
+# Ver schemas.py: el veredicto del checklist depende del estado, no de la
+# longitud del texto.
+
+
+def rep(valor: str) -> dict:
+    return {"estado": "reportado", "valor": valor}
+
+
+def neg(valor: str | None = None) -> dict:
+    return {"estado": "negado", "valor": valor}
+
+
+AUS = {"estado": "ausente", "valor": None}
+
+
+def resumen(parseado: dict | None) -> dict | None:
+    """(estado, valor) de cada campo, para comparar sin importar la clase."""
+    if parseado is None:
+        return None
+    return {campo: (dato.estado, dato.valor) for campo, dato in parseado.items()}
 
 
 def test_a_valid_json_object_is_split_into_its_fields() -> None:
     """El caso normal: el modelo devuelve el objeto pedido."""
-    respuesta = json.dumps({"dataset": "Usa C3VD.", "metrics": "MAE 4.37."})
+    respuesta = json.dumps({"dataset": rep("Usa C3VD."), "metrics": rep("MAE 4.37.")})
 
-    assert parse_group(respuesta, ("dataset", "metrics")) == {
-        "dataset": "Usa C3VD.",
-        "metrics": "MAE 4.37.",
+    assert resumen(parse_group(respuesta, ("dataset", "metrics"))) == {
+        "dataset": ("reportado", "Usa C3VD."),
+        "metrics": ("reportado", "MAE 4.37."),
     }
 
 
 def test_a_null_field_means_the_paper_does_not_report_it() -> None:
     """`null` es una ausencia informada, no un fallo: el contrato se cumplió."""
-    respuesta = json.dumps({"dataset": "Usa C3VD.", "metrics": None})
+    respuesta = json.dumps({"dataset": rep("Usa C3VD."), "metrics": None})
 
-    assert parse_group(respuesta, ("dataset", "metrics")) == {"dataset": "Usa C3VD."}
+    assert resumen(parse_group(respuesta, ("dataset", "metrics"))) == {"dataset": ("reportado", "Usa C3VD.")}
+
+
+def test_an_absent_field_is_left_out() -> None:
+    respuesta = json.dumps({"dataset": rep("Usa C3VD."), "metrics": AUS})
+
+    assert resumen(parse_group(respuesta, ("dataset", "metrics"))) == {"dataset": ("reportado", "Usa C3VD.")}
+
+
+def test_a_negated_field_is_kept_with_what_the_paper_says() -> None:
+    """Es la razón de ser del esquema: "el paper dice que no" es un dato, y es
+    distinto de "el paper no dice nada"."""
+    respuesta = json.dumps({"code_availability": neg("El código no se publicará.")})
+
+    assert resumen(parse_group(respuesta, ("code_availability",))) == {
+        "code_availability": ("negado", "El código no se publicará."),
+    }
+
+
+def test_a_negated_field_without_text_still_counts_as_negated() -> None:
+    """La negación es lo que importa, no el texto: no se pierde por no traerlo."""
+    respuesta = json.dumps({"code_availability": neg(None)})
+
+    resultado = parse_group(respuesta, ("code_availability",))
+
+    assert resultado["code_availability"].estado == "negado"
+    assert resultado["code_availability"].valor
 
 
 def test_a_missing_key_is_a_validation_failure() -> None:
@@ -272,9 +320,24 @@ def test_a_missing_key_is_a_validation_failure() -> None:
     Un campo que falta y un campo a `null` daban antes el mismo resultado --
     informe en blanco. Ahora lo primero es un error visible y lo segundo, dato.
     """
-    respuesta = json.dumps({"dataset": "Usa C3VD."})
+    respuesta = json.dumps({"dataset": rep("Usa C3VD.")})
 
     assert parse_group(respuesta, ("dataset", "metrics")) is None
+
+
+def test_a_bare_string_instead_of_an_object_is_a_format_failure() -> None:
+    """Una cadena suelta no dice en qué estado está el dato. Aceptarla devolvería
+    en silencio el comportamiento antiguo -- decidir por la longitud del texto --,
+    que es justo lo que el esquema existe para evitar."""
+    respuesta = json.dumps({"dataset": "Usa C3VD."})
+
+    assert parse_group(respuesta, ("dataset",)) is None
+
+
+def test_an_unknown_estado_is_a_format_failure() -> None:
+    respuesta = json.dumps({"dataset": {"estado": "quizá", "valor": "Usa C3VD."}})
+
+    assert parse_group(respuesta, ("dataset",)) is None
 
 
 def test_text_that_is_not_json_fails_validation() -> None:
@@ -289,23 +352,21 @@ def test_a_json_array_is_not_accepted() -> None:
 
 def test_the_code_fence_the_model_sometimes_adds_is_removed() -> None:
     """El modelo envuelve el JSON en ```json pese a pedírsele que no."""
-    respuesta = '```json\n{"dataset": "Usa C3VD."}\n```'
+    respuesta = '```json\n{"dataset": {"estado": "reportado", "valor": "Usa C3VD."}}\n```'
 
-    assert parse_group(respuesta, ("dataset",)) == {"dataset": "Usa C3VD."}
+    assert resumen(parse_group(respuesta, ("dataset",))) == {"dataset": ("reportado", "Usa C3VD.")}
 
 
 def test_extra_keys_do_not_invalidate_the_rest() -> None:
     """Que el modelo añada algo de más no tira lo que sí trae bien."""
-    respuesta = json.dumps({"dataset": "Usa C3VD.", "inventado": "Algo."})
+    respuesta = json.dumps({"dataset": rep("Usa C3VD."), "inventado": rep("Algo.")})
 
-    assert parse_group(respuesta, ("dataset",)) == {"dataset": "Usa C3VD."}
+    assert resumen(parse_group(respuesta, ("dataset",))) == {"dataset": ("reportado", "Usa C3VD.")}
 
 
-def test_a_blank_field_counts_as_absent() -> None:
-    """Una cadena vacía no es un dato, aunque la clave venga."""
-    respuesta = json.dumps({"dataset": "   "})
-
-    assert parse_group(respuesta, ("dataset",)) == {}
+def test_a_blank_reported_field_counts_as_absent() -> None:
+    """Una cadena vacía no es un dato, aunque el estado diga que lo es."""
+    assert parse_group(json.dumps({"dataset": rep("   ")}), ("dataset",)) == {}
 
 
 def test_a_missing_field_is_discarded_by_the_refusal_check() -> None:
@@ -382,7 +443,7 @@ class FakeLLMQueFallaEnUnGrupo:
         if indice == self._fallo_en:
             raise GroqJSONValidationError("La API de Groq falló: json_validate_failed")
         claves = re.findall(r'^- "(\w+)"$', messages[-1]["content"], flags=re.MULTILINE)
-        return json.dumps({campo: self._answer for campo in claves})
+        return json.dumps({campo: {"estado": "reportado", "valor": self._answer} for campo in claves})
 
 
 def test_a_group_rejected_by_the_api_is_recorded_instead_of_aborting() -> None:
@@ -456,17 +517,17 @@ def test_the_string_null_counts_as_absent_not_as_data() -> None:
     citando `Pregunta: null [pág. 10]` como si fuera contenido del paper.
     Validar la estructura no basta cuando el fallo va dentro de un valor válido.
     """
-    respuesta = json.dumps({"research_question": "null", "methodology": "Propone QRNN."})
+    respuesta = json.dumps({"research_question": rep("null"), "methodology": rep("Propone QRNN.")})
 
-    assert parse_group(respuesta, ("research_question", "methodology")) == {
-        "methodology": "Propone QRNN.",
+    assert resumen(parse_group(respuesta, ("research_question", "methodology"))) == {
+        "methodology": ("reportado", "Propone QRNN."),
     }
 
 
 def test_other_ways_of_writing_an_absence_are_caught_too() -> None:
     """Las variantes habituales de "aquí no hay nada" tampoco son datos."""
     for vacio in ("None", "N/A", "-", "  null  ", "NULL"):
-        assert parse_group(json.dumps({"dataset": vacio}), ("dataset",)) == {}, vacio
+        assert parse_group(json.dumps({"dataset": rep(vacio)}), ("dataset",)) == {}, vacio
 
 
 # --- enlace al código: contexto adicional solo para su grupo ---------------------
@@ -525,3 +586,78 @@ def test_without_any_link_the_group_still_works_as_before() -> None:
 
     assert extraction.unparsed_groups == ()
     assert extraction.code_availability is not None
+
+
+# --- estados: de la respuesta del modelo al dato extraído --------------------------
+
+
+class FakeLLMConEstado:
+    """Devuelve, para cada clave pedida, el objeto {estado, valor} que se le diga."""
+
+    def __init__(self, por_campo: dict[str, dict], por_defecto: dict | None = None):
+        self._por_campo = por_campo
+        self._por_defecto = por_defecto or AUS
+        self.chat_calls: list[list[dict]] = []
+
+    def chat(self, messages, temperature: float = 0.0, reasoning_effort=None, json_mode: bool = False) -> str:
+        self.chat_calls.append(messages)
+        claves = re.findall(r'^- "(\w+)"$', messages[-1]["content"], flags=re.MULTILINE)
+        return json.dumps({c: self._por_campo.get(c, self._por_defecto) for c in claves})
+
+
+def _extraer(llm) -> "ExtractionResult":
+    store = FakeStore(make_retrieved([("contenido del paper", 6)]))
+    return run_extractor(make_state(), vector_store=store, llm=llm)["extraction"]
+
+
+def test_a_negated_field_reaches_the_extraction_marked_as_negated() -> None:
+    """El caso que motivó todo: "el código no se publicará" salía como dato
+    reportado y el checklist lo daba por CUMPLE."""
+    llm = FakeLLMConEstado({"code_availability": neg("The code will not be released.")})
+
+    extraction = _extraer(llm)
+
+    assert extraction.code_availability.estado == "negado"
+    assert extraction.code_availability.value == "The code will not be released."
+
+
+def test_a_negated_value_that_reads_like_a_refusal_is_not_thrown_away() -> None:
+    """is_refusal descarta "no se menciona..." de un dato reportado. Pero si el
+    modelo lo marcó expresamente como negado, es información y se conserva."""
+    llm = FakeLLMConEstado({"code_availability": neg("No se menciona ni se promete publicar el código.")})
+
+    assert _extraer(llm).code_availability.estado == "negado"
+
+
+def test_a_refusal_written_as_a_reported_value_is_still_dropped() -> None:
+    """Red de seguridad: el modelo pone estado "reportado" y escribe que no hay
+    nada. Eso no es un dato, y no debe llegar al informe como CUMPLE."""
+    llm = FakeLLMConEstado({"dataset": rep("No se menciona en el paper.")})
+
+    assert _extraer(llm).dataset is None
+
+
+def test_an_absent_field_is_none() -> None:
+    assert _extraer(FakeLLMConEstado({})).dataset is None
+
+
+def test_the_old_flat_format_is_recorded_as_unparsed_not_read_as_reported() -> None:
+    """Si el modelo vuelve a devolver cadenas sueltas, no hay forma de saber el
+    estado: el grupo se anota como formato roto y no se adivina."""
+    llm = FakeLLM("Un valor suelto.", respeta_formato=False)
+
+    extraction = _extraer(llm)
+
+    assert set(extraction.unparsed_groups) == {g.name for g in GROUPS}
+    assert extraction.dataset is None
+
+
+def test_the_prompt_explains_the_three_states() -> None:
+    """Un cambio de formato que el modelo no entiende es un cambio roto: el
+    prompt tiene que definir los tres estados y la diferencia entre negar y no
+    decir nada."""
+    from src.agents.extractor import _GROUP_PROMPT
+
+    for palabra in ("reportado", "negado", "ausente"):
+        assert palabra in _GROUP_PROMPT
+    assert "EXPRESAMENTE" in _GROUP_PROMPT

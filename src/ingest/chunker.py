@@ -2,6 +2,7 @@
 indexables. Trocea cada página por separado, para que la página citada en una
 respuesta sea siempre exacta y no una mezcla de dos.
 """
+import re
 from dataclasses import dataclass
 
 from src.ingest.parser import Paper
@@ -16,6 +17,33 @@ _REFERENCE_HEADINGS = frozenset(
 )
 
 _ACCENTS = str.maketrans("áéíóú", "aeiou")
+
+# Numeración que puede llevar un encabezado: "6", "6." o romana ("VII", "VII.").
+# La romana es la de IEEE y otras revistas; con ella, "VII. REFERENCES" no se
+# reconocía y la bibliografía entraba como cuerpo.
+_NUMERACION = re.compile(r"^(?:\d+|[ivxlcdm]+)\.?\s+(.+)$")
+
+# Encabezados que abren un apéndice. La bibliografía suele cerrar el cuerpo, pero
+# en muchos papers de ML detrás vienen apéndices con justo lo que el informe
+# busca (hiperparámetros, hardware, semillas), y marcarlos como bibliografía los
+# sacaba de las búsquedas. Medido en 11 documentos: 2 tenían apéndice tras la
+# bibliografía (Gaussian Pancakes, 3 de sus 12 páginas; RoMa, "Supplementary
+# Material" en 3 de 14), y los dos quedaban enteros como referencias.
+#
+# Palabra clave al principio de la línea, con una letra o número opcional delante
+# ("A Appendix", "Appendix B") y línea corta: una frase del texto que mencione un
+# apéndice de pasada no abre uno.
+_APENDICE_PALABRA = re.compile(
+    r"^(?:[a-z]\.?\s+|\d+\.?\s+)?"
+    r"(?:appendix|appendices|supplementary\s+materials?|supplemental\s+materials?|"
+    r"apendices?|anexos?)\b"
+)
+# "A. Training Details": primera sección de un apéndice sin palabra clave. Solo la
+# letra A y solo si es un título (todas las palabras con mayúscula inicial, sin
+# comas ni cifras): una referencia bibliográfica rota en dos líneas ("A. Smith,
+# B. Jones") tiene comas o años, y por eso no encaja.
+_APENDICE_SECCION_A = re.compile(r"^A\.\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,6}$")
+_APENDICE_MAX_LINEA = 80
 
 
 @dataclass
@@ -42,25 +70,57 @@ def _is_reference_heading(line: str) -> bool:
     mencione "references" de pasada no corta el paper por la mitad.
     """
     cleaned = line.strip().lower().translate(_ACCENTS).strip(".:")
-    # Quita una numeración de sección tipo "6" o "6." al principio.
-    head, _, tail = cleaned.partition(" ")
-    if head.rstrip(".").isdigit() and tail:
-        cleaned = tail.strip()
+    # Quita una numeración de sección al principio: "6", "6." o romana ("VII.").
+    numerada = _NUMERACION.match(cleaned)
+    if numerada:
+        cleaned = numerada.group(1).strip()
     return cleaned in _REFERENCE_HEADINGS
 
 
-def _split_at_references(text: str) -> tuple[str, str]:
-    """Parte el texto de una página en (cuerpo, bibliografía).
+def _is_appendix_heading(line: str) -> bool:
+    """True si la línea abre un apéndice o material suplementario.
 
-    La bibliografía suele empezar a mitad de página, después de las
-    conclusiones o los agradecimientos, así que no basta con clasificar
-    páginas enteras. Si no hay encabezado, todo es cuerpo.
+    Solo se llama estando ya dentro de la bibliografía: es lo que permite volver
+    al cuerpo. Es deliberadamente estricta -- línea corta, palabra clave al
+    principio -- porque un falso positivo saca texto de la bibliografía y mete
+    referencias en las búsquedas, y eso ya se midió que cuesta acierto.
     """
-    lines = text.splitlines()
-    for index, line in enumerate(lines):
-        if _is_reference_heading(line):
-            return "\n".join(lines[:index]), "\n".join(lines[index + 1:])
-    return text, ""
+    texto = line.strip()
+    if not texto or len(texto) > _APENDICE_MAX_LINEA:
+        return False
+    normalizado = texto.lower().translate(_ACCENTS)
+    return bool(_APENDICE_PALABRA.match(normalizado) or _APENDICE_SECCION_A.match(texto))
+
+
+def _segment_page(text: str, in_references: bool) -> tuple[list[tuple[str, str]], bool]:
+    """Parte el texto de una página en tramos (texto, sección), línea a línea.
+
+    Devuelve los tramos y si la página termina dentro de la bibliografía.
+
+    La bibliografía empieza con su encabezado (que se descarta) y termina donde
+    empieza un apéndice (cuyo encabezado se conserva, porque es parte del
+    apéndice). Ambas cosas pasan a mitad de página, así que no basta con
+    clasificar páginas enteras. Si no hay encabezados, todo es cuerpo.
+    """
+    tramos: list[tuple[str, str]] = []
+    actuales: list[str] = []
+
+    def cerrar() -> None:
+        if actuales:
+            tramos.append(("\n".join(actuales), SECTION_REFERENCES if in_references else SECTION_BODY))
+            actuales.clear()
+
+    for linea in text.splitlines():
+        if not in_references and _is_reference_heading(linea):
+            cerrar()
+            in_references = True  # el encabezado en sí no se indexa
+            continue
+        if in_references and _is_appendix_heading(linea):
+            cerrar()
+            in_references = False
+        actuales.append(linea)
+    cerrar()
+    return tramos, in_references
 
 
 class Chunker:
@@ -92,14 +152,7 @@ class Chunker:
         in_references = False
 
         for page in paper.page_list:
-            if in_references:
-                parts = [(page.text, SECTION_REFERENCES)]
-            else:
-                body_text, references_text = _split_at_references(page.text)
-                parts = [(body_text, SECTION_BODY)]
-                if references_text:
-                    in_references = True
-                    parts.append((references_text, SECTION_REFERENCES))
+            parts, in_references = _segment_page(page.text, in_references)
 
             page_chunk_index = 0
             for text, section in parts:

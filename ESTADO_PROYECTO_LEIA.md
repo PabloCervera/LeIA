@@ -2,7 +2,7 @@
 
 > Documento de valoración: qué está construido y probado (Sprints 1 a 4 cerrados; del 5 solo queda el despliegue) y qué queda por delante. Pensado para retomar el trabajo sin tener que releer todo el historial de la sesión.
 >
-> Es también el único sitio donde vive la memoria del proyecto: decisiones de diseño, bugs reales con su causa raíz (secciones 2.4, 3.5, 4.7, 14 y 15) y roadmap.
+> Es también el único sitio donde vive la memoria del proyecto: decisiones de diseño, bugs reales con su causa raíz (secciones 2.4, 3.5, 4.7, 15, 16 y 17) y roadmap.
 
 ---
 
@@ -22,11 +22,11 @@ Cerrado en la última sesión: los dos supuestos sobre LangGraph confirmados con
 
 **Interfaz web funcionando** (`streamlit run app.py`), adelantada del Sprint 5 porque la prioridad acordada era el uso. Ver sección 6.
 
-**Sprint 5 — hecho a falta del despliegue**: salida estructurada validada con Pydantic (sección 7), filtro de prompt injection (sección 8), Docker y Compose (sección 9) y API HTTP con siete endpoints (sección 10). El streaming por WebSocket se descartó con motivo. El despliegue en Fly.io está **descartado por coste**: no hay plataforma gratuita donde quepa (ver sección 15).
+**Sprint 5 — hecho a falta del despliegue**: salida estructurada validada con Pydantic (sección 7), filtro de prompt injection (sección 8), Docker y Compose (sección 9) y API HTTP con siete endpoints (sección 10). El streaming por WebSocket se descartó con motivo. El despliegue en Fly.io está **descartado por coste**: no hay plataforma gratuita donde quepa (ver sección 16).
 
 **Sprint 6 — no iniciado**: fine-tuning con LoRA, opcional.
 
-**Revisión tras cuatro meses parado (2026-11-09).** El proyecto se retomó y se verificó entero contra la API real: 5 papers nuevos ingestados, `--ask`, `--analyze`, `--compare`, API HTTP e interfaz web ejercitados de punta a punta, y la línea base de recuperación reproducida exactamente (77% con `top_k=5`, 85% con `top_k=8`). Destapó **4 bugs nuevos (20 a 23)**, uno de ellos bloqueante, todos corregidos. Ver sección 14.
+**Revisión tras cuatro meses parado (2026-11-09).** El proyecto se retomó y se verificó entero contra la API real: 5 papers nuevos ingestados, `--ask`, `--analyze`, `--compare`, API HTTP e interfaz web ejercitados de punta a punta, y la línea base de recuperación reproducida exactamente (77% con `top_k=5`, 85% con `top_k=8`). Destapó **4 bugs nuevos (20 a 23)**, uno de ellos bloqueante, todos corregidos. Ver sección 15.
 
 ---
 
@@ -786,6 +786,8 @@ Con `streamlit.testing.v1.AppTest`, que ejecuta `app.py` de verdad en vez de com
 
 ## 7. Salida estructurada validada (2026-09-08)
 
+> **Actualización 2026-12-29:** el esquema que se describe aquí cambió. Cada campo es ahora un objeto `{estado, valor}` con `estado` ∈ `reportado | negado | ausente`, y una cadena suelta se rechaza como formato roto. Ver la sección 18.
+
 El Extractor ya no pide el formato en prosa ni trocea la respuesta a mano: pide
 un objeto JSON y lo valida contra un esquema Pydantic (`src/agents/schemas.py`).
 Es el arreglo de fondo que las secciones anteriores llevaban anotado como
@@ -1208,6 +1210,8 @@ ficheros grandes; el Dockerfile la reintenta tres veces.
 
 ## 13. Patrones que se repiten en los 25 bugs
 
+> Los bugs 26 a 32, de la revisión de diciembre, están en la sección 18.2.
+
 Los 19 bugs reales del proyecto están en las secciones **2.4** (los 7 del Sprint 1), **3.5** (los 7 del Sprint 2) y **4.7**, **4.10** y **4.12** (los 5 del Sprint 3). Lo que sigue es la lectura de conjunto, que solo aparece al tener las dos tandas juntas — es la parte con más valor de todo el historial de bugs:
 
 1. **Una abstracción con una fuga es peor que ninguna.** Excepciones de `pypdf` escapando del contrato `Parser` (2.4 #2), errores de la API de Groq escapando del CLI (3.5 #2), el fixture `configured_env` que aislaba solo parte de la configuración (3.5 #7) y `is_refusal` reconociendo una de las dos negativas del sistema pero no la otra (4.4). El mismo fallo cuatro veces, en cuatro capas distintas: la abstracción existía y cubría el caso fácil, dejando escapar el difícil. Quien la usa confía en una promesa que no se cumple.
@@ -1238,7 +1242,7 @@ Cada módulo se ha construido con el mismo ciclo: explicación del concepto → 
 
 ---
 
-## 14. Revisión tras cuatro meses parado (2026-11-09)
+## 15. Revisión tras cuatro meses parado (2026-11-09)
 
 El proyecto llevaba desde el 2026-09-09 sin tocarse. Antes de enseñárselo a
 nadie se verificó entero contra la API real, no solo leyendo el código:
@@ -1254,7 +1258,7 @@ del proyecto no eran decorativas.
 **Lo que no aguantó**: cuatro bugs, uno de ellos bloqueante. Los cuatro son del
 mismo tipo, y es un tipo nuevo en este historial.
 
-### 14.1 Bug 20 (bloqueante) — `--analyze` muerto por el presupuesto de tokens
+### 15.1 Bug 20 (bloqueante) — `--analyze` muerto por el presupuesto de tokens
 
 `--analyze` fallaba entero con `400 json_validate_failed`. El error habla de
 JSON, así que lo primero que se miró fue el prompt y el esquema: los dos
@@ -1280,14 +1284,14 @@ petición. Subido el defecto a 2.000: los tres grupos pasan 6 de 6.
 > formato. Es el mismo patrón que las comillas del `.env` (sección 10.4), que
 > se presentaban como un fallo de red.
 
-### 14.2 Bug 21 — el modelo por defecto había caducado
+### 15.2 Bug 21 — el modelo por defecto había caducado
 
 `config.py` tenía `qwen/qwen3.6-27b` como defecto. Groq ya no lo sirve (hoy es
 `qwen/qwen3.8-27b`). No afectaba a quien tuviera `GROQ_MODEL` en su `.env` —
 por eso no se notaba— pero cualquiera que clonara el repositorio se encontraba
-un 404. **Cuarta vez que lo externo caduca solo** (patrón 4 de la sección 12).
+un 404. **Cuarta vez que lo externo caduca solo** (patrón 4 de la sección 13).
 
-### 14.3 Bug 22 — el CLI reventaba al imprimir una respuesta ya pagada
+### 15.3 Bug 22 — el CLI reventaba al imprimir una respuesta ya pagada
 
 `UnicodeEncodeError` en la primera pregunta real. En Windows, con la salida
 redirigida, Python usa cp1252, y gpt-oss cita con corchetes CJK
@@ -1297,9 +1301,9 @@ gastada, y se perdía entera al imprimirla.
 Arreglado en `configurar_salida_utf8()`, con `errors="replace"` como segunda
 red. **Fallar en la presentación lo que ya se ha calculado y cobrado es el peor
 sitio donde fallar**, y es justo el sitio que este proyecto tenía sin tests
-(patrón 5 de la sección 12: `print_report` tampoco los tenía).
+(patrón 5 de la sección 13: `print_report` tampoco los tenía).
 
-### 14.4 Bug 23 — un grupo pasado de presupuesto abortaba el informe entero
+### 15.4 Bug 23 — un grupo pasado de presupuesto abortaba el informe entero
 
 Consecuencia del 20, pero independiente: el `GroqAPIError` del grupo
 `experimentos` subía hasta arriba y mataba el análisis. Los otros seis campos
@@ -1308,17 +1312,17 @@ se habrían extraído sin problema.
 La tentación era capturar `GroqAPIError` y seguir. **Eso habría sido un bug
 peor**: un 401 o un 429 agotado afectan a las tres llamadas, y tragárselos
 convertiría "no hay credenciales" en "este paper no reporta nada" — un informe
-completo, bien formateado y falso. El patrón 2 de la sección 12, otra vez.
+completo, bien formateado y falso. El patrón 2 de la sección 13, otra vez.
 
 La solución fue distinguir en la capa que sabe: `GroqJSONValidationError`,
 subclase de `GroqAPIError`, para el único 400 que habla de *una* respuesta y no
 de la cuenta. El Extractor lo anota en `unparsed_groups` —que existía
 exactamente para esto— y sigue. Todo lo demás se sigue propagando.
 
-### 14.5 Lo que se encontró y NO se arregló
+### 15.5 Lo que se encontró y NO se arregló
 
 > **Actualización 2026-11-15:** el falso negativo de código disponible y la deriva
-> de idioma se tratan en la sección 16. El primero se resolvió; el segundo se
+> de idioma se tratan en la sección 17. El primero se resolvió; el segundo se
 > midió y se decidió **no** arreglar.
 
 - **Falso negativo en "código disponible"**. DROID-SLAM publica código y el
@@ -1345,7 +1349,7 @@ exactamente para esto— y sigue. Todo lo demás se sigue propagando.
 - **El despliegue**, único pendiente real del Sprint 5. Docker no se pudo
   verificar en esta sesión: el demonio no estaba arrancado.
 
-### 14.6 Una trampa de entorno que no es del proyecto
+### 15.6 Una trampa de entorno que no es del proyecto
 
 `pytest` moría con `Windows fatal exception: access violation` en los tres
 ficheros que usan una Chroma real. **No era LeIA**: el plugin de pytest de
@@ -1354,7 +1358,7 @@ ficheros que usan una Chroma real. **No era LeIA**: el plugin de pytest de
 pasa todo. Anotado en el README porque el síntoma —la suite entera cayéndose—
 apunta a este proyecto y no lo es.
 
-### 14.7 Qué añade esta tanda al patrón de la sección 12
+### 15.7 Qué añade esta tanda al patrón de la sección 13
 
 Los bugs del Sprint 1 eran de código, los del 2 y 3 de sistema. Estos cuatro
 son de un tercer tipo: **ninguno existía cuando se escribió el código**. El
@@ -1371,7 +1375,7 @@ el proyecto después de un parón.
 
 ---
 
-## 15. Preparación del despliegue (2026-11-14)
+## 16. Preparación del despliegue (2026-11-14)
 
 Lo único que quedaba del Sprint 5. Se preparó y verificó en local bajo las
 condiciones de Fly.io, y **se descartó por coste**: no hay plataforma gratuita
@@ -1379,7 +1383,7 @@ donde la app quepa. Se eliminaron `fly.toml` y `DESPLIEGUE.md` (recuperables del
 historial de git); lo que sigue es el registro de lo medido y de los bugs, que
 siguen siendo válidos para quien exponga la app por otro medio.
 
-### 15.1 Dónde cabe: se midió antes de elegir
+### 16.1 Dónde cabe: se midió antes de elegir
 
 Un proceso con el modelo de embeddings cargado ocupa **~550 MB** (15 MB de
 Python base, +92 de imports del proyecto, +418 al cargar el modelo). Eso decide
@@ -1397,7 +1401,7 @@ sus páginas oficiales y **cambian**: revisar antes de actuar si pasa tiempo. Se
 despliega solo la interfaz: la API cargaría un segundo modelo (~1,1 GB entre las
 dos).
 
-### 15.2 La URL pública gasta tu cuota: contraseña de acceso
+### 16.2 La URL pública gasta tu cuota: contraseña de acceso
 
 Desplegado, `GROQ_API_KEY` vive en el servidor y cualquiera con la URL gasta la
 cuota (un análisis ≈ 8.000 tokens; tope diario 200.000). Se añade
@@ -1413,7 +1417,7 @@ compose); definida, `pedir_acceso()` corta ANTES de montar nada.
 - El límite de subida de Streamlit era 200 MB; en 1 GB un PDF así la tumba. Ahora
   30 MB, el mismo tope que la API.
 
-### 15.3 Bugs encontrados al verificar (24 y 25)
+### 16.3 Bugs encontrados al verificar (24 y 25)
 
 **Bug 24 — mi propio cambio rompía Chroma, y la suite no podía verlo.** Fly monta
 los volúmenes como `root` y la imagen corría como `leia`, así que se añadió un
@@ -1428,7 +1432,7 @@ Afectaba también a `docker compose`, no solo a Fly. Solo apareció al probar la
 imagen con un **volumen propiedad de root** y ejecutar trabajo real dentro: ningún
 test offline lo cubre ni podría. Arreglado por dos vías: el healthcheck baja
 privilegios (`runuser -u leia`) y el entrypoint crea los subdirectorios ya con el
-propietario correcto. Es el patrón 5 de la sección 12 —el cambio se propagó a
+propietario correcto. Es el patrón 5 de la sección 13 —el cambio se propagó a
 todo menos a donde no hay tests— en su versión de infraestructura.
 
 **Bug 25 — la sustitución de finales de línea rompe un `.sh` en silencio.** Con
@@ -1437,7 +1441,7 @@ CRLF y el contenedor muere con `exec ... no such file or directory`: el
 intérprete se busca como `/bin/sh\r`. El mensaje no menciona los finales de línea.
 Se añadió `.gitattributes` forzando LF en `*.sh` y `Dockerfile`.
 
-### 15.4 Qué se verificó, y bajo qué condiciones
+### 16.4 Qué se verificó, y bajo qué condiciones
 
 Imagen construida y ejecutada con `--memory=1g --memory-swap=1g` (el límite de la
 máquina de Fly) y un volumen propiedad de root:
@@ -1458,7 +1462,7 @@ presión) y la prueba corrió con un proceso extra, así que es una cota
 razonablemente conservadora, no una garantía. No hubo ningún OOM. Si en la
 práctica la máquina se reinicia sola: `fly scale memory 2048`.
 
-### 15.5 Lo que NO se hizo
+### 16.5 Lo que NO se hizo
 
 - **Desplegar.** Requiere cuenta, tarjeta y claves del dueño. No se creó ni se
   intentó nada en Fly.
@@ -1467,9 +1471,9 @@ práctica la máquina se reinicia sola: `fly scale memory 2048`.
   auto-apagado solo se verán al desplegar. Lo más probable que falle ahí es la
   carga en frío (torch + modelo) frente al `grace_period` del check, puesto en 60 s.
 
-### 15.6 Hallazgo colateral, sin arreglar: falso positivo del Verificador
+### 16.6 Hallazgo colateral, sin arreglar: falso positivo del Verificador
 
-> **Resuelto el 2026-11-15**, ver sección 16.1.
+> **Resuelto el 2026-11-15**, ver sección 17.1.
 
 Durante la prueba, el Verificador marcó "GPUs" como no presente en LightGlue
 (`ATENCIÓN — datos que no cuadran`). **No es una alucinación**: el paper dice
@@ -1478,7 +1482,7 @@ Durante la prueba, el Verificador marcó "GPUs" como no presente en LightGlue
 como sigla comprobable que "no está". El mismo fallo afectará a cualquier sigla
 en plural (`CNNs` frente a `CNN` en el texto).
 
-Es un defecto de calibración de un componente medido (patrón 3 de la sección 12),
+Es un defecto de calibración de un componente medido (patrón 3 de la sección 13),
 y el modelo de datos del Verificador es donde más cuesta equivocarse: un falso
 positivo hace que se acabe ignorando el aviso. Fix probable: tratar la `s` final
 tras una sigla en mayúsculas como plural, en `_variants` y en el filtro de
@@ -1487,13 +1491,13 @@ conviene probarlo contra varios papers y no contra uno.
 
 ---
 
-## 16. Cinco pendientes para poder publicarlo (2026-11-15)
+## 17. Cinco pendientes para poder publicarlo (2026-11-15)
 
-Los tres hallazgos de las secciones 14.5 y 15.6, más licencia y comprobación del
+Los tres hallazgos de las secciones 15.5 y 16.6, más licencia y comprobación del
 CI. Dos se resolvieron como se esperaba y **uno se resolvió al revés de lo
 propuesto**, que es lo más útil de la sección.
 
-### 16.1 Siglas en plural (resuelto)
+### 17.1 Siglas en plural (resuelto)
 
 `GPUs` salía como "no está en el paper" cuando el paper dice `GPU` (5 veces,
 nunca `GPUs`). `_singular()` en `evidence.py` comprueba la forma singular de una
@@ -1506,9 +1510,9 @@ arreglo) y con el caso real de LightGlue contra el PDF. Dos de mis primeros test
 no afirmaban nada (`or True`) y se reescribieron: el mismo error que ya registró
 la sección 10.3.
 
-### 16.2 "Código disponible" (resuelto, midiendo en 10 papers)
+### 17.2 "Código disponible" (resuelto, midiendo en 10 papers)
 
-La hipótesis de 14.5 era que agrupar costaba recuperación. Medida sobre los 10
+La hipótesis de 15.5 era que agrupar costaba recuperación. Medida sobre los 10
 PDF disponibles, sin LLM, y **concentrada en un solo campo**:
 
 | Estrategia | code | variación | cómputo | hiperparám. | total |
@@ -1541,7 +1545,7 @@ discriminante es el nombre del método. Usar la URL como token arriesga falsos
 positivos del Verificador: el PDF parte las URL con espacios
 (`github.com/smbonilla/ GaussianPancakes`).
 
-### 16.3 Idioma de las respuestas: NO se fijó, y es la decisión correcta
+### 17.3 Idioma de las respuestas: NO se fijó, y es la decisión correcta
 
 Se propuso fijarlo con una línea en el prompt. Se midió antes de dejarlo, con el
 dataset dorado y el LLM real:
@@ -1570,7 +1574,7 @@ negativas inglesas más comunes. El compromiso conocido (una respuesta corta que
 mencione de pasada "no se indica" cae en la ventana de 120 caracteres) ya lo
 tenía `no se menciona`.
 
-### 16.4 Licencia y CI
+### 17.4 Licencia y CI
 
 - **`LICENSE` (MIT)** añadida. La elección y el titular (`Pablo Cervera`) son
   decisiones del autor y se pueden cambiar.
@@ -1578,16 +1582,16 @@ tenía `no se menciona`.
   Hay que mirar la pestaña Actions tras subir; el cambio de 800 a 2000 en la
   prueba de humo de compose es lo más probable que falle si algo falla.
 
-### 16.5 Lo que enseña esta tanda
+### 17.5 Lo que enseña esta tanda
 
-Un patrón nuevo respecto a la sección 12: **dos de los tres arreglos propuestos
+Un patrón nuevo respecto a la sección 13: **dos de los tres arreglos propuestos
 estaban mal planteados hasta que se midieron.** "Agrupar cuesta recuperación" era
 cierto solo para un campo; "fijar el idioma" resolvía un problema que casi no
 existía y creaba otro. Medir antes de arreglar evitó empeorar el sistema dos
 veces seguidas, y la medida original del Sprint 4 (agrupar no cuesta nada) era
 correcta pero se tomó sobre un solo paper.
 
-### 16.6 Antes de publicar el repositorio (2026-12-29)
+### 17.6 Antes de publicar el repositorio (2026-12-29)
 
 Auditoría del historial completo antes de hacerlo público. **Limpio:** ninguna
 clave real (solo marcadores como `gsk_...`) y `.env` nunca versionado.
@@ -1603,3 +1607,113 @@ Se retiró, de todos los commits y no solo del último:
 - **Los correos personales de autoría**, sustituidos por el correo anónimo de
   GitHub. Las fechas y los mensajes de los commits se conservan; los
   identificadores de commit cambian.
+
+---
+
+## 18. Plan de mejoras de una revisión externa (2026-12-29)
+
+Una revisión externa del repositorio (`MEJORAS_LeIA.md`) propuso 13 mejoras. Antes
+de implementar ninguna se **comprobaron sus afirmaciones**, y todas las que se
+podían reproducir se reprodujeron: las cifras del README (11 de 13, azar ≈ 52%,
+35 de 104 fuentes), los cuatro casos del checklist, la reingesta que dejaba
+fragmentos viejos, el `paper_id` con `..` aceptado con un 201, los tres casos de
+cifras que el Verificador dejaba pasar y las negativas inglesas sin reconocer. El
+documento acertó en todo lo comprobable.
+
+### 18.1 Qué se hizo, con lo medido
+
+| # | Mejora | Resultado |
+|---|---|---|
+| 4.1 | Métricas del README | Cada cifra con muestra, referencia e intervalo de confianza (`evals/stats.py`). Se retiró la frase "anotado a mano" (ver 18.4) |
+| 4.2 | Estados del checklist | Esquema `{estado, valor}`; Rigor decide por estado y desaparece `_MIN_SUBSTANTIAL_LENGTH`. Con el LLM real: 0 de 30 grupos con formato roto; sobre un paper sintético que niega el código y la desviación, 2 de 2 repeticiones los marcan `negado` y el checklist da `no_cumple` |
+| 4.3 | Reingesta | `replace_paper` + huella del contenido (`fingerprint`) en vez del recuento de fragmentos |
+| 4.4 | Apéndices | Vuelven a cuerpo tras la bibliografía. De 11 documentos, 2 tenían apéndice (Gaussian Pancakes, RoMa), 0 falsos positivos en los otros 8. Efecto en la recuperación de reproducibilidad: RoMa pasa a traer 1-3 de 8 fragmentos del apéndice (antes 0) y Gaussian Pancakes 0 de 8 (su apéndice no trata hiperparámetros). **El efecto sobre los campos extraídos no se midió**: un análisis por paper no lo aísla de la variación del modelo |
+| 4.5 | Verificador | Estado nuevo `dudoso`. Cifras falsas inyectadas: **detección 30% → 78%** (n=54); avisos sobre datos correctos **2% → 12%** (6 de 51) |
+| 4.6 | Citas de `--ask` | Se marcan los fragmentos que la respuesta usa. Fuentes mostradas **8,0 → 3,1**; precisión de citas **38% → 62%**; el acierto no baja (19/21) |
+| 4.7 | Negativas | `is_refusal` reconoce 7 formas que no conocía y deja de destruir datos con cifras. 0 de 121 respuestas reales cambian de clasificación |
+| 4.8 | API | Clave `X-API-Key` (cerrada por defecto, `/health` abierta), `paper_id` validado en el sumidero, subida acotada por `Content-Length` y `DELETE /papers/{id}` |
+| 4.10 | `doctor` | `python -m src.doctor` (clave, modelo existente, JSON, esquema del Extractor) y un workflow semanal |
+| 4.11 | Recuperación | Experimentos hechos, **ningún cambio adoptado** (ver 18.3) |
+| 6 | Documentación | Numeración de `ESTADO` arreglada (había dos secciones 14), URL real, insignia de CI, CLI unificado con `pipeline` |
+
+### 18.2 Bugs nuevos (26 a 32)
+
+26. **La reingesta dejaba fragmentos de la versión anterior.** Un paper de 3 páginas
+    sustituido por uno de 1 dejaba 3 fragmentos. Y `is_stale` contaba fragmentos, así
+    que un PDF distinto con el mismo número no se detectaba.
+27. **El checklist decidía por la longitud del texto.** "The code will not be
+    released…" salía `CUMPLE` y "NVIDIA GeForce RTX 3090" salía `PARCIAL`.
+28. **Los apéndices se marcaban como bibliografía.** Tres de las doce páginas de
+    Gaussian Pancakes, y el material suplementario entero de RoMa.
+29. **El Verificador era más laxo de lo que decía**: ignoraba los enteros de una o
+    dos cifras, aceptaba `0.95` "dentro" de `10.952` y no miraba qué métrica llevaba
+    cada valor. Y tenía un falso positivo **anterior** a todo esto: `1,000` frente a
+    `1000` se acusaba de inventado (visto en Gaussian Pancakes).
+30. **`is_refusal` no reconocía 6 negativas y destruía 1 respuesta correcta.**
+31. **La API aceptaba `paper_id` como `../../fuera`** (201) y no tenía autenticación
+    propia ni forma de borrar. La contraseña de la interfaz no la protegía.
+32. **`--ask` mostraba los 8 fragmentos como fuentes**, aunque la respuesta usara
+    uno o dos.
+
+### 18.3 Lo que se probó y NO se adoptó
+
+Recuperación, sobre las 13 preguntas del dataset dorado (`evals/retrieval_experiments.py`):
+
+| `top_k=8` | aciertos | rango medio |
+|---|---|---|
+| base (la actual) | 11/13 | 2,09 |
+| prefijo de consulta de BGE | 12/13 | 2,25 |
+| BM25 solo | 8/13 | 2,38 |
+| híbrida (RRF) | 11/13 | 3,64 |
+| híbrida + prefijo | 11/13 | 4,09 |
+
+Con una muestra de 13, 11 → 12 es **una pregunta**. No hay evidencia para cambiar
+nada: el prefijo mejora un acierto y empeora el rango; BM25 pierde claramente (las
+preguntas están en español y los fragmentos en inglés, así que solo puede ayudar con
+nombres propios, siglas y cifras). Hace falta QASPER para decidir.
+
+### 18.4 Errores míos que la validación cazó
+
+Esta tanda se hizo midiendo cada cambio contra datos reales, y lo medido corrigió
+cuatro decisiones mías antes de que llegaran al repositorio:
+
+- **La protección contra cifras de `is_refusal` era demasiado burda.** La validación
+  contra las 121 respuestas reales destapó 2 negativas auténticas ("No tengo
+  suficiente información… El texto menciona valores de 0.001…") que pasaban a
+  respuesta. Se separaron los marcadores en firmes (la frase que el propio prompt
+  manda decir) y flexibles.
+- **Mi experimento del Verificador tenía su propia copia de la lógica** y no medía el
+  verificador real: se rehízo llamando a `verify_claim`. La primera versión dio un 16%
+  de avisos sobre datos correctos; revisados uno a uno, dos eran **fallos de formato
+  del Verificador** (`1,000` frente a `1000`, y `40 000` con espacio de millares) y se
+  corrigieron, y cuatro eran tablas que el PDF no conserva, lo que llevó a la guarda
+  `sigla_followed_by_number`. Quedó en el 12%, y de esos 6 avisos, 2 eran errores
+  reales del informe (una cifra ausente del paper y otra redondeada de 3.15 a 3.1).
+- **Mis falsificaciones no incluían enteros cortos inexistentes**, así que la regla
+  de los enteros cortos parecía no aportar nada. Con el tipo E, detecta el 100%
+  frente al 21%.
+- **Varios tests míos no afirmaban lo que decían** (un `or True`; un doble cuya
+  expresión regular nunca encontraba las claves). Se detectaron rompiendo el código
+  a propósito, que es la práctica que `CLAUDE.md` pide.
+
+### 18.5 Lo que NO se hizo, y por qué
+
+- **El agente (sección 5 del plan) y el servidor MCP.** El propio plan dice que
+  vienen después de 4.1–4.6 y es la mejora más grande (tamaño L). Merece su propia
+  decisión: qué herramientas, qué presupuesto, y cuánta cuota de Groq se está
+  dispuesto a gastar en comparar tres sistemas.
+- **4.9, más papers anotados y QASPER completo.** Anotar casos nuevos es trabajo
+  humano, y el plan mismo avisa de que hay que revisarlos uno a uno. Los 281 papers
+  de QASPER exigen descargar el dataset. Lo que no dependía de eso (intervalos de
+  confianza) sí se hizo.
+- **Reranker y título de sección en cada fragmento (4.11).** El primero necesita
+  descargar un modelo; el segundo, que el parser detecte secciones.
+- **`respondida: true/false` en `--ask` (4.7).** Cambia el formato de la respuesta y
+  mueve la línea base del dataset dorado; se resolvió lo medible (los marcadores)
+  sin tocar el prompt.
+- **Dividir este documento en `docs/` y quitar la voz del asistente (6).** Afecta a
+  cómo quiere el autor presentar su trabajo.
+- **El número del README pendiente de confirmar por el autor:** "dataset dorado
+  anotado a mano". Estas notas dicen "los nuestros los diseñé yo" hablando de los
+  negativos, en voz del asistente. Si los casos los escribió la IA, esa frase no se
+  puede mantener sin revisarlos uno a uno.
